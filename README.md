@@ -25,13 +25,13 @@ FedoraEdition=Server Architecture=ppc64le make download FedoraMethod=dvd
 Downloader=curl make download
 ```
 
-Downloadable status as of Fedora 42 :
+Downloadable status as of Fedora 44 :
 
 |           | Workstation | KDE | Server |
 |:----------|:-----------:|:---:|:------:|
 | `x86_64`  | ✅          | ✅  | ✅     |
 | `aarch64` | ✅          | ✅  | ✅     |
-| `ppc64le` | ✅          | ✅  | ✅     |
+| `ppc64le` | ❌          | ✅  | ✅     |
 | `s390x`   | ❌          | ❌  | ✅     |
 
 ## Generating an ISO
@@ -40,7 +40,7 @@ For conveniance, you can place all values you want to customize in a local file 
 
 ```bash
 # Latest Fedora release
-FedoraVersion=42-1.1
+FedoraVersion=44-1.7
 
 # Workstation | KDE | Server
 FedoraEdition=Workstation
@@ -163,7 +163,7 @@ Removing generated files:
 ```console
 $ make summary
 
-Ready to generate a bootable ISO for Fedora 42 (42-1.1)
+Ready to generate a bootable ISO for Fedora 44 (44-1.7)
 
 When ready:
   make <step>
@@ -171,8 +171,8 @@ When ready:
 download
   will download:
   - fedora.gpg
-  - Fedora-Workstation-42-1.1-x86_64-CHECKSUM
-  - Fedora-Workstation-Live-42-1.1.x86_64.iso
+  - Fedora-Workstation-44-1.7-x86_64-CHECKSUM
+  - Fedora-Workstation-Live-44-1.7.x86_64.iso
   to     /Users/toto/Downloads/
   using  curl
 
