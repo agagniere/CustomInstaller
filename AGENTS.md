@@ -74,17 +74,17 @@ Defaults and computed values are in `Makefile:30-166`. Important inputs include:
 - `FullName`, `UserName`, `Password`, `RootPassword`, `EmailAddress`, `WorldRegion`, `CountryCode`, `City`, and optional `TimeZone`.
 - `Languages`, `KeyboardLayouts`, `NtpPool`, and `DefaultEntry`.
 
-Set values in the environment or on the Make command line. The README recommends an ignored `values.sh` loaded with:
+Artifact-generating targets require an ignored `values.mk`, included near the start of the Makefile and used as a normal prerequisite of local outputs. Editing it invalidates affected artifacts through its timestamp. Downloads, help, summaries, cleaning, and tests remain usable without it and accept environment/command-line values.
 
-```sh
-( set -a && source ./values.sh && make iso )
-```
+Use Make assignments such as `UserName := admin`. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in SHA-512 crypt hashes.
 
-`Password` and `RootPassword` are required SHA-512 crypt hashes for `evaluate` and `iso`, with no insecure defaults. `help`, `summary`, `download`, and `certificates` remain usable without them. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, or `values.sh`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
+`Password` and `RootPassword` are required SHA-512 crypt hashes for `evaluate` and `iso`, with no insecure defaults. `help`, `summary`, `download`, and `certificates` remain usable without those credentials, although artifact targets require `values.mk`. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, `values.sh`, or `values.mk`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
+
+This branch is an experiment. Environment or command-line overrides can still bypass `values.mk` timestamps and produce stale artifacts; use the file consistently or add explicit override rejection before considering migration.
 
 Only variables listed in `ExportedVariables` (`Makefile:64-65`) are substituted by `envsubst`. Add a variable to that list before using `${Variable}` in a kickstart template. Other Make variables, including `DefaultEntry`, `EmailAddress`, and country/city values, are not template-substitution variables unless explicitly added.
 
-Release/edition/architecture changes alter filenames, URLs, bootloader names, and output labels. Generated targets are timestamp-based and do not depend on the values of Make variables. **After editing `values.sh` or any other build value, clean affected outputs, re-source the updated file, and rebuild.** Rerunning Make without cleaning can reuse stale Kickstarts, GRUB configuration, certificates, EFI images, or ISOs. Use the narrowest appropriate `clean/*` target. `make --always-make <target>` can force a narrow local rebuild, but it also forces prerequisites, including downloads and certificate generation, so prefer targeted cleaning.
+Release/edition/architecture changes alter filenames, URLs, bootloader names, and output labels. When `values.mk` is used for artifact builds, its timestamp is a prerequisite of Kickstarts, GRUB configuration, certificates, extraction, EFI images, and ISOs. Editing it and rerunning the target rebuilds affected outputs without manual cleaning. Overrides outside the file still bypass this mechanism; use the narrowest appropriate `clean/*` target when changing files or overrides. `make --always-make <target>` can force a narrow local rebuild, but it also forces prerequisites, including downloads and certificate generation, so prefer targeted cleaning.
 
 ## Kickstart template conventions
 
@@ -112,7 +112,7 @@ To add an installer, create an `entry_*.cfg`, compose the required shards, run `
 
 `Notes.md` records that the module-signing-only key-usage OID `1.3.6.1.4.1.2312.16.1.2` causes firmware/shim/GRUB to ignore a key for boot-image validation. The current OpenSSL recipe instead uses `extendedKeyUsage=codeSigning`. Treat certificate extensions, Secure Boot enrollment, and bootloader signing as a separate workflow requiring hardware validation; a successful ISO build alone does not establish Secure Boot compatibility.
 
-Never commit `generated/certificates/MOK.priv`, real password hashes, or local `values.sh`. The current `.gitignore` excludes `generated/`, `extracted/`, and `values.sh`.
+Never commit `generated/certificates/MOK.priv`, real password hashes, or local `values.sh`/`values.mk`. The branch `.gitignore` excludes `generated/`, `extracted/`, `values.sh`, and `values.mk`.
 
 ## TODO: confirmed issues and future work
 
@@ -126,7 +126,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### Build correctness
 
-- [ ] **Invalidate outputs when configuration values change.** Rendered kickstarts, `generated/grub/entries.cfg`, certificates, EFI images, and ISOs do not depend on variable values. The README and this guide now require clean, re-source, rebuild after edits. For a structural fix, prototype an optional `values.mk` included as a normal prerequisite on a branch. Preserve lightweight environment/command-line configuration for `download`, which does not generate local artifacts.
+- [x] **Invalidate outputs when configuration values change.** This experiment adds a required `values.mk` for artifact builds and makes its timestamp a prerequisite of local outputs. Verified: unchanged files are no-ops and edits rebuild Kickstarts and GRUB. Download targets do not require `values.mk`. Environment/command-line overrides still require discipline or explicit rejection.
 - [ ] **Remove stale outputs when templates are deleted or renamed.** The wildcard-computed target list no longer includes deleted sources, so old files remain in `generated/kickstart/`; a deleted `entry_minimal.cfg` also left its GRUB menu item behind. Reconcile generated directories with current sources before mapping them into the ISO.
 - [x] **Validate shard references and `DefaultEntry`.** `check/shards` reports missing references with file, line, and expected path before rendering. `check/grub-default` validates installer and fixed suffix IDs before public GRUB/ISO generation and direct entries rebuilds; invalid values preserve previous outputs. Regressions cover missing shards, unknown defaults, valid installer/fixed IDs, and output preservation.
 - [x] **Complete and correct phony declarations.** `raw_help` and `check/fat` are now declared phony. Regressions create same-named files and verify that both recipes still run.

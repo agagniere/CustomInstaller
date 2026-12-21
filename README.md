@@ -36,61 +36,54 @@ Downloadable status as of Fedora 45 :
 
 ## Generating an ISO
 
-For conveniance, you can place all values you want to customize in a local file `values.sh`:
+Artifact-generating targets require a local `values.mk` file. It is gitignored and included by the Makefile, so editing it automatically rebuilds affected outputs. Downloads, help, summaries, cleaning, and tests do not require it.
 
-```bash
+```make
 # Latest Fedora release
-FedoraVersion=45-1.4
+FedoraVersion := 45-1.4
 
 # Workstation | KDE | Server
-FedoraEdition=Workstation
+FedoraEdition := Workstation
 
 # x86_64 | aarch64 | ppc64le | s390x
-Architecture=x86_64
+Architecture := x86_64
 
 # wget | curl (defaults to the first available)
-# Downloader=wget
+# Downloader := wget
 
 # Used to create the initial user of the OS.
 # Both SHA-512 crypt hashes are required for evaluate and iso.
-UserName=mname
-Password=`read -s -p 'Password: ' password && openssl passwd -6 "$password"`
-RootPassword=`read -s -p 'Root Password: ' password && openssl passwd -6 "$password"`
+UserName := mname
+Password := $$6$$SomeRandomSalt$$replace-with-the-rest-of-the-hash
+RootPassword := $$6$$SomeRandomSalt$$replace-with-the-rest-of-the-hash
 
 # Used to sign the bootloader (except WorldRegion that is used with City to specify the timezone)
-FullName="My NAME"
-EmailAddress=my.name@example.com
-WorldRegion=America
-CountryCode=US
-City=New_York
+FullName := My NAME
+EmailAddress := my.name@example.com
+WorldRegion := America
+CountryCode := US
+City := New_York
 
 # Used during installation and on the target system
-KeyboardLayouts="us,'cz (qwerty)'"
-Languages=en_US
-# Languages="--addsupport=en_GB en_US.utf8"
-NtpPool=3.fedora.pool.ntp.org
+KeyboardLayouts := us,'cz (qwerty)'
+Languages := en_US
+# Languages := --addsupport=en_GB en_US.utf8
+NtpPool := 3.fedora.pool.ntp.org
 
-# It is possible to override the timezone (if the City you want mentionned in the certificate is not in https://vpodzime.fedorapeople.org/timezones_list.txt)
-# TimeZone=America/Toronto
+# Optional timezone override
+# TimeZone := America/Toronto
+
+# Optional default GRUB entry
+# DefaultEntry := desktop
 ```
 
-Then source the file before calling make. Use `gmake` instead of `make` on macOS:
+Generate password hashes with `openssl passwd -6`, then write them to `values.mk`. Every literal dollar sign in a Make assignment must be doubled (`$$`). Build with `make iso`, or `gmake iso` on macOS with GNU Make 4.3 or newer; system Make 3.81 cannot run the grouped certificate recipe correctly.
 
-```bash
-( set -a && source ./values.sh && make iso )
-```
+Editing `values.mk` and rerunning Make rebuilds affected artifacts; no cleaning or re-sourcing is needed. Command-line and environment overrides for artifact-affecting values can still bypass timestamp tracking, so use `values.mk` consistently.
 
 `Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
-**After editing `values.sh` or any other build value, clean generated outputs, source the updated file again, and rebuild.** Make tracks file timestamps, not environment-variable changes, so rerunning `make` without cleaning can reuse stale Kickstarts, GRUB configuration, certificates, EFI images, or ISOs:
-
-```bash
-make clean/evaluated       # when changing Kickstart values
-make clean                 # when changing GRUB, certificate, or ISO values
-( set -a && source ./values.sh && make iso )
-```
-
-Use the narrowest appropriate clean target. `make clean/grub` removes only generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, and `make clean/iso` removes both unsigned and signed ISO images. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
+When changing templates, static files, or command-line/environment overrides rather than `values.mk`, use the narrowest appropriate clean target and rebuild. `make clean/evaluated` removes rendered Kickstarts, `make clean/grub` removes generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, and `make clean/iso` removes both unsigned and signed ISO images. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
 
 Run the regression tests with:
 
@@ -128,7 +121,7 @@ partition /     --fstype=ext4 --ondisk=sda --grow
 partition /home --fstype=ext4 --ondisk=sdb --noformat --usepart=LABEL=MY_HOME
 ```
 
-If you want this entry to be the default in GRUB, add `DefaultEntry=myinstaller` to `values.sh`. The build rejects missing `%shard` files and `DefaultEntry` values that do not match an installer or fixed GRUB menu ID.
+If you want this entry to be the default in GRUB, add `DefaultEntry := myinstaller` to `values.mk`. The build rejects missing `%shard` files and `DefaultEntry` values that do not match an installer or fixed GRUB menu ID.
 
 ## Usage
 

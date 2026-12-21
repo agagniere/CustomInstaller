@@ -28,6 +28,11 @@
 ##
 
 # ---------- Customizable parameters ----------
+# Local artifact builds use a timestamped configuration file. Downloads and
+# inspection targets remain configurable through environment/command-line values.
+-include values.mk
+LocalConfiguration := $(wildcard values.mk)
+
 # wget | curl
 ifeq "$(origin Downloader)" 'undefined'
 	Downloader      := $(shell command -v wget > /dev/null && echo wget || echo curl)
@@ -249,6 +254,12 @@ test: ## Run regression tests for credentials, downloads, and template rendering
 
 ##@ Check for requirements
 
+check/configuration: ## Check that local artifact configuration is present
+	@if [ -z "$(LocalConfiguration)" ]; then \
+		$(ECHO) "$(PP_error)Create values.mk for artifact builds; downloads do not require it.$(EOC)"; \
+		exit 1; \
+	fi
+
 check/downloader: ## Check that the choosen downloader is installed
 	@$(call check_command,Downloader)
 
@@ -302,31 +313,31 @@ check/fat: ## Check that FAT manipulation tools are installed
 
 check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/grub-default check/shards check/credentials check/fat ## Check that all requirements are installed
 
-.PHONY: check/all check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat
+.PHONY: check/all check/configuration check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat
 
 ##@ Individual steps
 
 download: $(OfficialIso) ## Download the official ISO (and check its integrity)
 
-certificates: $(MachineOwnerPEM) $(MachineOwnerDER) $(MachineOwnerKey) ## Generate a private public key pair used to sign the bootloader
+certificates: check/configuration $(MachineOwnerPEM) $(MachineOwnerDER) $(MachineOwnerKey) ## Generate a private public key pair used to sign the bootloader
 
-extract: $(ExtractedBootloaders) ## Extract bootloaders from the official ISO
+extract: check/configuration $(ExtractedBootloaders) ## Extract bootloaders from the official ISO
 
 # Validate before the sub-make so missing credentials stop all artifact work.
-evaluate: check/credentials check/shards ## Evaluate kickstart scripts templates with the current values.
+evaluate: check/configuration check/credentials check/shards ## Evaluate kickstart scripts templates with the current values.
 	@$(MAKE) --no-print-directory $(KickstartScripts)
 
-grub/config: check/grub-default ## Generate GRUB configuration: Create an entry for each kickstart script starting with 'entry_'.
+grub/config: check/configuration check/grub-default ## Generate GRUB configuration: Create an entry for each kickstart script starting with 'entry_'.
 	@$(MAKE) --no-print-directory $(GrubConfig)
 
-boot/image: $(EfiBoot) ## Generate an image used to boot in EFI mode
+boot/image: check/configuration $(EfiBoot) ## Generate an image used to boot in EFI mode
 
 .PHONY: download certificates extract evaluate grub/config boot/image
 
 ##@ ISO Generation
 
 # A prerequisite alone is insufficient: Make could download the ISO first.
-iso: check/credentials check/shards check/grub-default ## Generate a bootable ISO image
+iso: check/configuration check/credentials check/shards check/grub-default ## Generate a bootable ISO image
 	@$(MAKE) --no-print-directory $(IsoImage)
 
 .PHONY: iso
@@ -397,7 +408,7 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 # Because of course Fedora can only generate the checksum AFTER generating the ISO
 # Using the upstream time would ALWAYS want to re-download the ISO as its dependency would be newer
 
-$(MachineOwnerKey) $(MachineOwnerDER) &: | $$(@D) check/openssl
+$(MachineOwnerKey) $(MachineOwnerDER) &: $(LocalConfiguration) | $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
 		-subj '/C=$(CountryCode)/L=$(City)/CN=$(FullName)/emailAddress=$(EmailAddress)' \
 		-addext 'subjectKeyIdentifier=hash' \
@@ -407,12 +418,12 @@ $(MachineOwnerKey) $(MachineOwnerDER) &: | $$(@D) check/openssl
 		-addext "nsComment=OpenSSL Generated Certificate" \
 		-outform DER -keyout $(MachineOwnerKey) -out $(MachineOwnerDER)
 
-$(MachineOwnerPEM): $(MachineOwnerDER) | $$(@D) check/openssl
-	$(OPENSSL) x509 -in $< -inform DER -outform PEM -out $@
+$(MachineOwnerPEM): $(MachineOwnerDER) $(LocalConfiguration) | $$(@D) check/openssl
+	$(OPENSSL) x509 -in $(MachineOwnerDER) -inform DER -outform PEM -out $@
 
 # Extract as a set so a failed or partial extraction cannot leave a new
 # mixture of bootloaders. Verify every output before installing it.
-$(ExtractedBootloaders) &: $(OfficialIso) | $$(@D) check/xorriso
+$(ExtractedBootloaders) &: $(OfficialIso) $(LocalConfiguration) | $$(@D) check/xorriso
 	@set -e; \
 	temporary="$(ExtractedFolder)/.extract.tmp"; \
 	trap '$(RM) -r "$$temporary"' EXIT HUP INT TERM; \
@@ -435,7 +446,7 @@ $(ExtractedBootloaders) &: $(OfficialIso) | $$(@D) check/xorriso
 	$(RM) -r "$$temporary"; \
 	trap - EXIT HUP INT TERM
 
-$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst check/credentials check/shards
+$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(LocalConfiguration) | $$(@D) check/envsubst check/credentials check/shards
 	# Render beside the target and rename only after both commands succeed.
 	# This preserves the previous valid file and propagates failures on all shells.
 	@temporary="$@.tmp"; \
@@ -446,7 +457,7 @@ $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/en
 	$(RM) "$$temporary" && \
 	trap - EXIT HUP INT TERM
 
-$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg | $$(@D) check/grub-default
+$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg $(LocalConfiguration) | $$(@D) check/grub-default
 	printf "default=$(DefaultEntry)\n" > $@
 	printf "search --no-floppy --set=root --label '$(IsoLabel)'\n\n" >> $@
 	for entry in $(filter kickstart/entry_%,$(KickstartTemplates)) ; \
@@ -459,18 +470,18 @@ $(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cf
 $(GrubConfig): grub/prefix.cfg $(GrubEntries) grub/suffix.cfg | $$(@D)
 	cat $^ > $@
 
-$(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) | $$(@D) check/fat
+$(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(LocalConfiguration) | $$(@D) check/fat
 	$(RM) $@
-	bytes=$$(du --bytes --total --summarize $^ | tail -1 | cut -f1) && \
+	bytes=$$(du --bytes --total --summarize $(ExtractedBootloaders) $(GrubConfig) | tail -1 | cut -f1) && \
 	kilos=$$(echo "((($$bytes + 1023) / 1024 + 8192 + 1023) / 1024) * 1024" | bc) && \
 	$(MAKE_FAT) $(MakeFatOptions) `(( $$kilos >= 36864 )) && echo -F 32` $@ $$kilos
 	$(MKDIR_FAT) -i $@ "::/EFI" "::/EFI/BOOT"
-	$(CP_FAT) -i $@ $^ "::/EFI/BOOT"
+	$(CP_FAT) -i $@ $(ExtractedBootloaders) $(GrubConfig) "::/EFI/BOOT"
 
-$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) | $$(@D) check/xorriso
+$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(LocalConfiguration) | $$(@D) check/xorriso
 	$(RM) $@
 	$(XORRISO) \
-		-indev $< \
+		-indev $(OfficialIso) \
 		-outdev $@ \
 		-map $(GrubConfig)      EFI/BOOT/grub.cfg \
 		-map $(KickstartFolder) kickstart \
