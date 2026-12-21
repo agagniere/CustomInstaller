@@ -67,6 +67,28 @@ fi
 grep -F "rootpw --iscrypted '$password_hash'" "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'failed rendering preserves prior output'
 pass 'template failures propagate without damaging outputs'
 
+new_sandbox invalid-shard
+printf '%%shard does_not_exist\n' >> "$sandbox/kickstart/entry_minimal.cfg"
+if "$make_command" -C "$sandbox" --no-print-directory evaluate Password="$password_hash" RootPassword="$password_hash" > "$sandbox/output" 2>&1; then
+	fail 'missing shard reference is rejected'
+fi
+grep -F 'missing shard does_not_exist (expected kickstart/does_not_exist.cfg)' "$sandbox/output" > /dev/null || fail 'missing shard error is actionable'
+pass 'missing shard reference is rejected'
+
+new_sandbox invalid-default
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'initial default validation build'
+entries_config="$sandbox/generated/grub/entries.cfg"
+cp "$entries_config" "$sandbox/entries.before"
+if "$make_command" -C "$sandbox" --no-print-directory grub/config Password="$password_hash" RootPassword="$password_hash" DefaultEntry=does_not_exist > "$sandbox/output" 2>&1; then
+	fail 'unknown DefaultEntry is rejected'
+fi
+grep -F "DefaultEntry 'does_not_exist' does not match any GRUB menu ID" "$sandbox/output" > /dev/null || fail 'DefaultEntry error is actionable'
+cmp -s "$entries_config" "$sandbox/entries.before" || fail 'invalid DefaultEntry preserves previous GRUB output'
+for entry in desktop shutdown restart uefi-firmware; do
+	"$make_command" -C "$sandbox" --no-print-directory grub/config Password="$password_hash" RootPassword="$password_hash" DefaultEntry="$entry" --always-make > /dev/null || fail "valid DefaultEntry $entry is accepted"
+done
+pass 'DefaultEntry validation accepts known IDs and rejects unknown IDs'
+
 checksum_sandbox="$temporary_root/checksums"
 mkdir -p "$checksum_sandbox/downloads"
 cp "$project_dir/Makefile" "$checksum_sandbox/Makefile"

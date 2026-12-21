@@ -128,7 +128,7 @@ partition /     --fstype=ext4 --ondisk=sda --grow
 partition /home --fstype=ext4 --ondisk=sdb --noformat --usepart=LABEL=MY_HOME
 ```
 
-If you want this entry to be the default in GRUB, add `DefaultEntry=myinstaller` to `values.sh`.
+If you want this entry to be the default in GRUB, add `DefaultEntry=myinstaller` to `values.sh`. The build rejects missing `%shard` files and `DefaultEntry` values that do not match an installer or fixed GRUB menu ID.
 
 ## Usage
 
@@ -156,6 +156,8 @@ Check for requirements:
   check/openssl         Check that openssl is installed. It is used to generate certificates
   check/xorriso         Check that xorriso is installed. It is needed to extract from and modify ISOs
   check/envsubst        Check that envsubst is installed. It is used to evaluate templates using the environment
+  check/grub-default    Check that DefaultEntry matches a generated menu ID
+  check/shards          Check that every referenced Kickstart shard exists
   check/credentials     Check that both installation password hashes are provided
   check/fat             Check that FAT manipulation tools are installed
   check/all             Check that all requirements are installed
