@@ -356,7 +356,15 @@ $(OfficialChecksum): $(FedoraKey) | $$(@D) check/downloader check/gpg_verifier
 
 $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 	$(DOWNLOAD) $(OfficialIsoURL)/$(@F)
-	( cd $(@D) && $(SHA_SUM) --ignore-missing --check $(<F) 2> /dev/null )
+	# Fedora signs BSD-style "SHA256 (file) = hash" entries. Match this ISO's
+	# filename literally and require one valid 64-digit hash, not another file's.
+	@expected=$$(awk -v file='($(@F))' 'index($$0, "SHA256 " file " = ") == 1 { hash = substr($$0, length($$0) - 63); if (hash !~ /^[0-9A-Fa-f][0-9A-Fa-f]*$$/ || length(hash) != 64 || seen++) exit 1; print hash }' $<) || { $(RM) "$@"; exit 1; }; \
+	actual=$$($(SHA_SUM) "$@" | cut -d' ' -f1) && \
+	if [ -z "$$expected" ] || [ "$$expected" != "$$actual" ]; then \
+		$(RM) "$@"; \
+		$(ECHO) "$(PP_error)Checksum verification failed for $(@F).$(EOC)"; \
+		exit 1; \
+	fi
 	@touch $@
 # Update the timestamp to the time downloaded, not the time it was created upstream
 # Because of course Fedora can only generate the checksum AFTER generating the ISO

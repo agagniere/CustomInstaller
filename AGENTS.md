@@ -119,7 +119,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 ### High priority
 
 - [x] **Replace the predictable default root/user credential.** Removed the fixed `admin`/`sugar` default. `evaluate` and `iso` now validate both required SHA-512 crypt hashes before rendering or downloading; command-line hashes render literally.
-- [ ] **Ensure the selected ISO is actually verified.** `Makefile:333-336` checks the entire CHECKSUM file with `--ignore-missing`. A corrupt listed ISO fails, but an ISO omitted from that file can pass when another listed file verifies. Check the exact expected ISO entry and fail if it is absent or invalid.
+- [x] **Ensure the selected ISO is actually verified.** The download rule now finds the exact ISO entry in Fedora's signed BSD-style CHECKSUM, compares its SHA-256 with the downloaded file, rejects missing/duplicate/malformed entries, and removes invalid downloads.
 - [x] **Stop template pipelines from hiding failures on macOS.** Rendering now uses temporary files and explicit `&&` chains, propagates `envsubst`/`sed` failures, cleans temporary files, and preserves prior valid outputs.
 
 ### Build correctness
@@ -158,6 +158,6 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 - The `%pre`-created `/tmp/hostname.cfg` followed by `%include` is supported Kickstart behavior.
 - Multiple `%packages` sections composed through `%ksappend` are valid.
 - `repo --name=updates` without a URL is valid for enabling a default repository.
-- A corrupt ISO listed in CHECKSUM fails verification; the narrower issue is an ISO absent from that file.
+- The previous whole-file checksum check could accept an ISO absent from CHECKSUM. Exact-entry verification and regression coverage now address that issue.
 - Generated `MOK.priv` permissions were `0600` in the isolated macOS check.
 - The xorriso dependency check worked with `/bin/sh` and Bash on the reviewed host; do not treat it as a confirmed cross-shell bug without another reproduction.
