@@ -381,7 +381,15 @@ $(ExtractedBootloaders): $(OfficialIso) | $$(@D) check/xorriso
 	@touch $@
 
 $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst check/credentials
-	$(ENVSUBST) '$(ExportedVariables:%=$$%)' < $< | sed 's|^%shard \(.*\)$$|%ksappend /run/install/repo/kickstart/\1.cfg|' > $@
+	# Render beside the target and rename only after both commands succeed.
+	# This preserves the previous valid file and propagates failures on all shells.
+	@temporary="$@.tmp"; \
+	trap '$(RM) "$$temporary" "$$temporary.new"' EXIT HUP INT TERM; \
+	$(ENVSUBST) '$(ExportedVariables:%=$$%)' < $< > "$$temporary" && \
+	sed 's|^%shard \(.*\)$$|%ksappend /run/install/repo/kickstart/\1.cfg|' "$$temporary" > "$$temporary.new" && \
+	mv "$$temporary.new" "$@" && \
+	$(RM) "$$temporary" && \
+	trap - EXIT HUP INT TERM
 
 $(GrubFolder)/entries.cfg: $(filter kickstart/entry_%,$(KickstartTemplates)) | $$(@D)
 	printf "default=$(DefaultEntry)\n" > $@

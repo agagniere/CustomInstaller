@@ -120,7 +120,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 - [x] **Replace the predictable default root/user credential.** Removed the fixed `admin`/`sugar` default. `evaluate` and `iso` now validate both required SHA-512 crypt hashes before rendering or downloading; command-line hashes render literally.
 - [ ] **Ensure the selected ISO is actually verified.** `Makefile:333-336` checks the entire CHECKSUM file with `--ignore-missing`. A corrupt listed ISO fails, but an ISO omitted from that file can pass when another listed file verifies. Check the exact expected ISO entry and fail if it is absent or invalid.
-- [ ] **Stop template pipelines from hiding failures on macOS.** `Makefile:359-360` pipes `envsubst` into `sed` and then redirects to the output. With the default macOS recipe shell and `ENVSUBST=false`, `evaluate` returned success and created an output file; Linux's `pipefail` setting handles this particular case. Preserve every command's failure and write via a temporary file so partial output is not accepted.
+- [x] **Stop template pipelines from hiding failures on macOS.** Rendering now uses temporary files and explicit `&&` chains, propagates `envsubst`/`sed` failures, cleans temporary files, and preserves prior valid outputs.
 
 ### Build correctness
 
