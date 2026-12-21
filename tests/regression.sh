@@ -22,6 +22,15 @@ new_sandbox() {
 	cp -R "$project_dir/kickstart" "$project_dir/grub" "$sandbox/"
 }
 
+write_values() {
+	directory=$1
+	username=$2
+	default_entry=$3
+	escaped_hash=$(printf '%s' "$password_hash" | sed 's/\$/$$/g')
+	printf 'Password := %s\nRootPassword := %s\nUserName := %s\nDefaultEntry := %s\n' \
+		"$escaped_hash" "$escaped_hash" "$username" "$default_entry" > "$directory/values.mk"
+}
+
 password_hash=$(openssl passwd -6 -salt TestSalt secret)
 if command -v sha256sum > /dev/null 2>&1; then
 	sha_sum='sha256sum'
@@ -60,9 +69,11 @@ fi
 pass 'summary hides provided credentials without marking them missing'
 
 new_sandbox iso-guard
-if "$make_command" -C "$sandbox" --no-print-directory iso > /dev/null 2>&1; then
+: > "$sandbox/values.mk"
+if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then
 	fail 'ISO build requires credentials before downloading'
 fi
+grep -F 'Password and RootPassword must be SHA-512 crypt hashes' "$sandbox/output" > /dev/null || fail 'ISO guard fails for missing credentials'
 if find "$sandbox" -type f -name '*.iso' | grep . > /dev/null; then
 	fail 'ISO guard does not create downloads'
 fi
@@ -91,6 +102,7 @@ fi
 pass 'check/shasum uses SHA_SUM instead of SHA256SUM'
 
 new_sandbox rendering
+write_values "$sandbox" admin shutdown
 "$make_command" -C "$sandbox" --no-print-directory evaluate Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'valid templates render'
 grep -F "rootpw --iscrypted '$password_hash'" "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'command-line hash renders literally'
 grep -F 'keyboard --xlayouts=us' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'keyboard syntax renders'
@@ -106,7 +118,37 @@ fi
 grep -F "rootpw --iscrypted '$password_hash'" "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'failed rendering preserves prior output'
 pass 'template failures propagate without damaging outputs'
 
+new_sandbox configuration
+write_values "$sandbox" first shutdown
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config > /dev/null || fail 'initial values.mk build'
+common_config="$sandbox/generated/kickstart/common.cfg"
+entries_config="$sandbox/generated/grub/entries.cfg"
+grep -F "rootpw --iscrypted '$password_hash'" "$common_config" > /dev/null || fail 'values.mk hash renders literally'
+before=$(stat -f %m "$common_config" 2>/dev/null || stat -c %Y "$common_config")
+entries_before=$(stat -f %m "$entries_config" 2>/dev/null || stat -c %Y "$entries_config")
+sleep 1
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config > /dev/null || fail 'unchanged values.mk build'
+after=$(stat -f %m "$common_config" 2>/dev/null || stat -c %Y "$common_config")
+entries_after=$(stat -f %m "$entries_config" 2>/dev/null || stat -c %Y "$entries_config")
+[ "$before" = "$after" ] || fail 'unchanged values.mk rebuilds Kickstarts'
+[ "$entries_before" = "$entries_after" ] || fail 'unchanged values.mk rebuilds GRUB'
+sleep 1
+write_values "$sandbox" second desktop
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config > /dev/null || fail 'edited values.mk build'
+grep -F -- '--name second ' "$common_config" > /dev/null || fail 'values.mk edit rebuilds Kickstarts'
+grep -F 'default=desktop' "$entries_config" > /dev/null || fail 'values.mk edit rebuilds GRUB'
+pass 'values.mk timestamps invalidate changed artifacts only'
+
+new_sandbox missing-configuration
+if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then
+	fail 'artifact build requires values.mk'
+fi
+grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'missing values.mk error is actionable'
+"$make_command" -C "$sandbox" --no-print-directory --dry-run download > /dev/null || fail 'download does not require values.mk'
+pass 'artifact builds require values.mk but downloads do not'
+
 new_sandbox invalid-shard
+write_values "$sandbox" admin shutdown
 printf '%%shard does_not_exist\n' >> "$sandbox/kickstart/entry_minimal.cfg"
 if "$make_command" -C "$sandbox" --no-print-directory evaluate Password="$password_hash" RootPassword="$password_hash" > "$sandbox/output" 2>&1; then
 	fail 'missing shard reference is rejected'
@@ -115,6 +157,7 @@ grep -F 'missing shard does_not_exist (expected kickstart/does_not_exist.cfg)' "
 pass 'missing shard reference is rejected'
 
 new_sandbox invalid-default
+write_values "$sandbox" admin shutdown
 "$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'initial default validation build'
 entries_config="$sandbox/generated/grub/entries.cfg"
 cp "$entries_config" "$sandbox/entries.before"
@@ -209,6 +252,7 @@ new_extraction_sandbox() {
 	touch "$sandbox/fedora.gpg"
 	touch "$sandbox/official.checksum"
 	touch "$sandbox/official.iso"
+	write_values "$sandbox" admin shutdown
 	: > "$sandbox/xorriso.log"
 }
 
