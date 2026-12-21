@@ -67,6 +67,49 @@ fi
 grep -F "rootpw --iscrypted '$password_hash'" "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'failed rendering preserves prior output'
 pass 'template failures propagate without damaging outputs'
 
+new_sandbox stale-templates
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'initial stale-template build'
+common_config="$sandbox/generated/kickstart/common.cfg"
+before=$(stat -f %m "$common_config" 2>/dev/null || stat -c %Y "$common_config")
+sleep 1
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'unchanged stale-template build'
+after=$(stat -f %m "$common_config" 2>/dev/null || stat -c %Y "$common_config")
+[ "$before" = "$after" ] || fail 'unchanged template list preserves outputs'
+rm "$sandbox/kickstart/entry_minimal.cfg"
+sleep 1
+if "$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" ENVSUBST=false > /dev/null 2>&1; then
+	fail 'failed reconciliation build propagates renderer failure'
+fi
+[ -f "$sandbox/generated/kickstart/entry_minimal.cfg" ] || fail 'failed reconciliation preserves previous outputs'
+grep -F 'kickstart/entry_minimal.cfg' "$sandbox/generated/kickstart/.sources" > /dev/null || fail 'failed reconciliation preserves committed manifest'
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'successful reconciliation retry'
+[ ! -e "$sandbox/generated/kickstart/entry_minimal.cfg" ] || fail 'deleted template output is removed'
+! grep -F "id 'minimal'" "$sandbox/generated/grub/grub.cfg" > /dev/null || fail 'deleted template GRUB entry is removed'
+mv "$sandbox/kickstart/entry_desktop.cfg" "$sandbox/kickstart/entry_workstation.cfg"
+sleep 1
+"$make_command" -C "$sandbox" --no-print-directory evaluate grub/config Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'renamed template build'
+[ ! -e "$sandbox/generated/kickstart/entry_desktop.cfg" ] || fail 'renamed template old output is removed'
+[ -f "$sandbox/generated/kickstart/entry_workstation.cfg" ] || fail 'renamed template new output is rendered'
+grep -F "id 'workstation'" "$sandbox/generated/grub/grub.cfg" > /dev/null || fail 'renamed template GRUB entry is updated'
+pass 'template deletion and rename reconcile outputs safely'
+
+new_sandbox invalid-template-name
+touch "$sandbox/kickstart/bad name.cfg"
+if "$make_command" -C "$sandbox" --no-print-directory evaluate Password="$password_hash" RootPassword="$password_hash" > /dev/null 2>&1; then
+	fail 'whitespace template filename is rejected'
+fi
+pass 'whitespace template filename is rejected'
+
+new_sandbox manifest-cleanup
+write_path="$sandbox/generated/.pending-kickstart-sources"
+mkdir -p "$sandbox/generated/kickstart"
+touch "$write_path" "$write_path.tmp" "$sandbox/generated/kickstart/common.cfg"
+"$make_command" -C "$sandbox" --no-print-directory clean/evaluated > /dev/null || fail 'manifest cleanup target'
+[ ! -e "$write_path" ] || fail 'clean/evaluated removes pending manifest'
+[ ! -e "$write_path.tmp" ] || fail 'clean/evaluated removes temporary manifest'
+[ ! -e "$sandbox/generated/kickstart" ] || fail 'clean/evaluated removes generated Kickstarts'
+pass 'manifest cleanup removes pending and temporary state'
+
 checksum_sandbox="$temporary_root/checksums"
 mkdir -p "$checksum_sandbox/downloads"
 cp "$project_dir/Makefile" "$checksum_sandbox/Makefile"

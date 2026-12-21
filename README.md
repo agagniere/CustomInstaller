@@ -102,7 +102,7 @@ make test
 
 You want an ISO that install a specific set of packages, with a tailored partitioning scheme ? You don't have to write a GRUB configuration file !
 
-Just create a `.cfg` file with a name starting with `entry_` in the `kickstart` folder, like `kickstart/entry_myinstaller.cfg`:
+Just create a `.cfg` file with a name starting with `entry_` in the `kickstart` folder, like `kickstart/entry_myinstaller.cfg`. Template filenames must not contain whitespace. Deleting or renaming a template and rerunning `make evaluate grub/config` removes its old generated file and GRUB entry after the remaining templates render successfully.
 
 ```bash
 # Entry name : "Install things my way" <- Set the name of your entry as it will appear in the GRUB menu

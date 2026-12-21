@@ -86,7 +86,7 @@ Release/edition/architecture changes alter filenames, URLs, bootloader names, an
 
 ## Kickstart template conventions
 
-- Every `kickstart/*.cfg` file is rendered into `generated/kickstart/`, whether or not a boot entry references it.
+- Every `kickstart/*.cfg` file is rendered into `generated/kickstart/`, whether or not a boot entry references it. Template filenames must not contain whitespace; the build rejects them because Make cannot represent those paths safely.
 - A reusable fragment is an ordinary `.cfg` file. Compose fragments with `%shard name`, which the evaluation recipe converts to `%ksappend /run/install/repo/kickstart/name.cfg` (`Makefile:359-360`). The shard must therefore have a corresponding `kickstart/name.cfg` file that is also copied onto the ISO.
 - A bootable installation choice must be named `kickstart/entry_<id>.cfg`. Only these files generate GRUB menu entries. The `<id>` becomes the GRUB `--id` and the value matched by `DefaultEntry`.
 - The first line of an entry supplies its menu title. The generator runs `head -1 | cut -d'"' -f2`, so use exactly `# Entry name : "Visible menu title"` (spacing around the colon is flexible, but the title must be double-quoted on line 1). Do not put a license header or blank line before it.
@@ -95,7 +95,9 @@ Release/edition/architecture changes alter filenames, URLs, bootloader names, an
 - Kickstart files use tabs inside `%packages`, `%pre`, and `%post` blocks in the existing templates. Existing development `%post` scripts use `sudo --user ${UserName}` for user-level tool installation.
 - `prompt_hostname.cfg` writes `/tmp/hostname.cfg` in `%pre` and includes it afterward. Preserve that ordering when changing interactive setup.
 
-To add an installer, create an `entry_*.cfg`, compose the required shards, run `make clean/evaluated evaluate grub/config`, and inspect both `generated/kickstart/entry_<id>.cfg` and `generated/grub/grub.cfg`.
+To add an installer, create an `entry_*.cfg`, compose the required shards, run `make evaluate grub/config`, and inspect both `generated/kickstart/entry_<id>.cfg` and `generated/grub/grub.cfg`.
+
+`generated/.pending-kickstart-sources` tracks the current template list, while `generated/kickstart/.sources` records the last successfully rendered list. Deleting or renaming a template updates the directory timestamp and pending list. Only after all current templates render successfully does the build remove outputs recorded in the old manifest but absent from the new one, then update `.sources`. Failed renders therefore preserve previous valid outputs. GRUB and ISO targets depend on the committed manifest so deleted entries cannot remain in generated media.
 
 ## ISO and boot-flow details
 
@@ -125,7 +127,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 ### Build correctness
 
 - [ ] **Invalidate outputs when configuration values change.** Rendered kickstarts, `generated/grub/entries.cfg`, certificates, EFI images, and ISOs do not depend on variable values. The README and this guide now require clean, re-source, rebuild after edits. For a structural fix, prototype an optional `values.mk` included as a normal prerequisite on a branch. Preserve lightweight environment/command-line configuration for `download`, which does not generate local artifacts.
-- [ ] **Remove stale outputs when templates are deleted or renamed.** The wildcard-computed target list no longer includes deleted sources, so old files remain in `generated/kickstart/`; a deleted `entry_minimal.cfg` also left its GRUB menu item behind. Reconcile generated directories with current sources before mapping them into the ISO.
+- [x] **Remove stale outputs when templates are deleted or renamed.** Pending and committed source manifests now reconcile generated Kickstarts only after successful rendering. Deleted/renamed templates remove old outputs and GRUB entries; failed renders preserve previous outputs. Regression tests cover unchanged builds, deletion, rename, failure recovery, and whitespace filename rejection.
 - [ ] **Validate shard references and `DefaultEntry`.** A nonexistent `%shard` and a nonexistent default menu ID both generated successfully in reproduction. Fail during generation with actionable errors rather than producing an unbootable or incomplete installer.
 - [ ] **Complete and correct phony declarations.** `raw_help` is absent from `.PHONY` at `Makefile:236`, and `check/fat` is absent at `Makefile:265`. Same-named files caused both targets to be reported as up to date in reproduction.
 - [ ] **Make cleanup cover every declared output.** `clean/iso` removes only `IsoImage`, not `SignedIsoImage`; there is no focused target for `generated/grub/entries.cfg`, `generated/grub/grub.cfg`, or `generated/efiboot.img`. Align cleanup with the actual artifact set, especially if signing is added.

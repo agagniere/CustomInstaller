@@ -150,6 +150,8 @@ OfficialCheckName   := Fedora-$(FedoraEdition)-$(FedoraVersion)-$(Architecture)-
 
 # Input Files
 KickstartTemplates  := $(wildcard kickstart/*.cfg)
+KickstartPending    := $(GeneratedFolder)/.pending-kickstart-sources
+KickstartManifest   := $(KickstartFolder)/.sources
 
 # Files created by this Makefile
 FedoraKey           := $(DownloadsFolder)/$(FedoraKeyName)
@@ -294,7 +296,7 @@ extract: $(ExtractedBootloaders) ## Extract bootloaders from the official ISO
 
 # Validate before the sub-make so missing credentials stop all artifact work.
 evaluate: check/credentials ## Evaluate kickstart scripts templates with the current values.
-	@$(MAKE) --no-print-directory $(KickstartScripts)
+	@$(MAKE) --no-print-directory $(KickstartManifest)
 
 grub/config: $(GrubConfig) ## Generate GRUB configuration: Create an entry for each kickstart script starting with 'entry_'.
 
@@ -322,7 +324,7 @@ clean/extracted: ## Remove files extracted from the official ISO
 	$(RM) -r $(ExtractedFolder)
 
 clean/evaluated: ## Remove generated kickstart scripts
-	$(RM) -r $(KickstartFolder)
+	$(RM) -r $(KickstartFolder) $(KickstartPending) $(KickstartPending).tmp
 
 clean/iso: ## Only remove generated ISO images
 	$(RM) $(IsoImage)
@@ -338,6 +340,34 @@ clean/all: clean/downloads clean ## Remove all generated, extracted and download
 
 $(DownloadsFolder) $(GeneratedFolder) $(ExtractedFolder) $(CertificateFolder) $(KickstartFolder) $(GrubFolder):
 	mkdir -p $@
+
+# Track the current source list separately from the last successfully rendered
+# list. Failed renders leave the committed manifest and previous outputs intact.
+.PHONY: force-kickstart-manifest
+$(KickstartPending): force-kickstart-manifest kickstart | $(GeneratedFolder)
+	@find kickstart -maxdepth 1 -type f -name '*.cfg' -print | \
+		awk 'index($$0, " ") || index($$0, "\t") { print "Unsupported Kickstart template filename: " $$0; failed=1 } END { exit failed }' || exit 1; \
+	printf '%s\n' $(KickstartTemplates) > "$@.tmp"; \
+	if test -f "$@" && cmp -s "$@.tmp" "$@"; then \
+		$(RM) "$@.tmp"; touch -r "$@" "$@"; \
+	else \
+		mv "$@.tmp" "$@"; \
+	fi
+force-kickstart-manifest:
+
+# Reconcile only after every current template rendered successfully. Remove
+# outputs recorded in the previous manifest but absent from the current list.
+$(KickstartManifest): $(KickstartPending) $(KickstartScripts) | $(KickstartFolder)
+	@if test -f "$@"; then \
+		while IFS= read -r source; do \
+			name=$${source#kickstart/}; \
+			case " $(KickstartTemplates) " in \
+				*" $$source "*) ;; \
+				*) $(RM) "$(KickstartFolder)/$$name" ;; \
+			esac; \
+		done < "$@"; \
+	fi; \
+	cp "$(KickstartPending)" "$@"
 
 # --------------- Second Expansion ---------------
 # When a rule is expanded, both the target and the prerequisites
@@ -388,7 +418,7 @@ $(ExtractedBootloaders): $(OfficialIso) | $$(@D) check/xorriso
 	$(XORRISO) -osirrox on -indev $< -extract /EFI/BOOT/$(@F) $@
 	@touch $@
 
-$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst check/credentials
+$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(KickstartPending) | $$(@D) check/envsubst check/credentials
 	# Render beside the target and rename only after both commands succeed.
 	# This preserves the previous valid file and propagates failures on all shells.
 	@temporary="$@.tmp"; \
@@ -399,10 +429,10 @@ $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/en
 	$(RM) "$$temporary" && \
 	trap - EXIT HUP INT TERM
 
-$(GrubFolder)/entries.cfg: $(filter kickstart/entry_%,$(KickstartTemplates)) | $$(@D)
+$(GrubFolder)/entries.cfg: $(filter kickstart/entry_%,$(KickstartTemplates)) $(KickstartManifest) | $$(@D)
 	printf "default=$(DefaultEntry)\n" > $@
 	printf "search --no-floppy --set=root --label '$(IsoLabel)'\n\n" >> $@
-	for entry in $^ ; \
+	for entry in $(filter kickstart/entry_%,$(KickstartTemplates)) ; \
 	do \
 		title=$$(head -1 $$entry | cut -d'"' -f2) ; \
 		id=$${entry#*entry_} ; id=$${id%.*} ; \
@@ -420,7 +450,7 @@ $(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) | $$(@D) check/fat
 	$(MKDIR_FAT) -i $@ "::/EFI" "::/EFI/BOOT"
 	$(CP_FAT) -i $@ $^ "::/EFI/BOOT"
 
-$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) | $$(@D) check/xorriso
+$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(KickstartManifest) | $$(@D) check/xorriso
 	$(RM) $@
 	$(XORRISO) \
 		-indev $< \
