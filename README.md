@@ -51,10 +51,11 @@ Architecture=x86_64
 # wget | curl (defaults to the first available)
 # Downloader=wget
 
-# Used to create the initial user of the OS
+# Used to create the initial user of the OS.
+# Both SHA-512 crypt hashes are required for evaluate and iso.
 UserName=mname
-Password=`read -s -p 'Password: ' password && openssl passwd -6 -salt SomeRandomSalt $password`
-RootPassword=`read -s -p 'Root Password: ' password && openssl passwd -6 -salt SomeRandomSalt $password`
+Password=`read -s -p 'Password: ' password && openssl passwd -6 "$password"`
+RootPassword=`read -s -p 'Root Password: ' password && openssl passwd -6 "$password"`
 
 # Used to sign the bootloader (except WorldRegion that is used with City to specify the timezone)
 FullName="My NAME"
@@ -73,11 +74,13 @@ NtpPool=3.fedora.pool.ntp.org
 # TimeZone=America/Toronto
 ```
 
-Then source the file before calling make:
+Then source the file before calling make. Use `gmake` instead of `make` on macOS:
 
 ```bash
 ( set -a && source ./values.sh && make iso )
 ```
+
+`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them.
 
 Run the regression tests with:
 
@@ -143,6 +146,7 @@ Check for requirements:
   check/openssl         Check that openssl is installed. It is used to generate certificates
   check/xorriso         Check that xorriso is installed. It is needed to extract from and modify ISOs
   check/envsubst        Check that envsubst is installed. It is used to evaluate templates using the environment
+  check/credentials     Check that both installation password hashes are provided
   check/fat             Check that FAT manipulation tools are installed
   check/all             Check that all requirements are installed
 

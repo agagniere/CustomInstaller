@@ -43,11 +43,13 @@ Architecture        ?= x86_64
 
 FullName            ?= Your NAME
 UserName            ?= admin
-ifeq "$(origin Password)" 'undefined'
-	Password        := $(shell openssl passwd -6 -salt sugar admin)
+# Crypt hashes contain dollar signs. Capture command-line values as simple
+# variables before Make can expand them; environment values need no rewriting.
+ifeq "$(origin Password)" 'command line'
+	override Password := $(value Password)
 endif
-ifeq "$(origin RootPassword)" 'undefined'
-	RootPassword    := $(Password)
+ifeq "$(origin RootPassword)" 'command line'
+	override RootPassword := $(value RootPassword)
 endif
 EmailAddress        ?= your.name@example.com
 WorldRegion         ?= America
@@ -263,14 +265,24 @@ check/xorriso: ## Check that xorriso is installed. It is needed to extract from 
 check/envsubst: ## Check that envsubst is installed. It is used to evaluate templates using the environment
 	@$(call check_command,ENVSUBST)
 
+# Read hashes from the shell environment, not Make expansion, so dollar signs
+# survive. Split $6$salt$hash into four fields and validate salt/hash lengths.
+check/credentials: ## Check that both installation password hashes are provided
+	@for hash in "$$Password" "$$RootPassword"; do \
+		 printf '%s' "$$hash" | awk -F'\\$$' 'NF == 4 && $$2 == "6" && length($$3) >= 1 && length($$3) <= 16 && length($$4) == 86 && $$3 !~ /[^A-Za-z0-9.\/]/ && $$4 !~ /[^A-Za-z0-9.\/]/ { ok = 1 } END { exit !ok }' || { \
+			$(ECHO) "$(PP_error)Password and RootPassword must be SHA-512 crypt hashes generated with openssl passwd -6.$(EOC)"; \
+			exit 1; \
+		}; \
+	done
+
 check/fat: ## Check that FAT manipulation tools are installed
 	@$(call check_command,MAKE_FAT)
 	@$(call check_command,MKDIR_FAT)
 	@$(call check_command,CP_FAT)
 
-check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/fat ## Check that all requirements are installed
+check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat ## Check that all requirements are installed
 
-.PHONY: check/all check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst
+.PHONY: check/all check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials
 
 ##@ Individual steps
 
@@ -280,7 +292,9 @@ certificates: $(MachineOwnerPEM) $(MachineOwnerDER) $(MachineOwnerKey) ## Genera
 
 extract: $(ExtractedBootloaders) ## Extract bootloaders from the official ISO
 
-evaluate: $(KickstartScripts) ## Evaluate kickstart scripts templates with the current values.
+# Validate before the sub-make so missing credentials stop all artifact work.
+evaluate: check/credentials ## Evaluate kickstart scripts templates with the current values.
+	@$(MAKE) --no-print-directory $(KickstartScripts)
 
 grub/config: $(GrubConfig) ## Generate GRUB configuration: Create an entry for each kickstart script starting with 'entry_'.
 
@@ -290,7 +304,9 @@ boot/image: $(EfiBoot) ## Generate an image used to boot in EFI mode
 
 ##@ ISO Generation
 
-iso: $(IsoImage) ## Generate a bootable ISO image
+# A prerequisite alone is insufficient: Make could download the ISO first.
+iso: check/credentials ## Generate a bootable ISO image
+	@$(MAKE) --no-print-directory $(IsoImage)
 
 .PHONY: iso
 
@@ -364,7 +380,7 @@ $(ExtractedBootloaders): $(OfficialIso) | $$(@D) check/xorriso
 	$(XORRISO) -osirrox on -indev $< -extract /EFI/BOOT/$(@F) $@
 	@touch $@
 
-$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst
+$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst check/credentials
 	$(ENVSUBST) '$(ExportedVariables:%=$$%)' < $< | sed 's|^%shard \(.*\)$$|%ksappend /run/install/repo/kickstart/\1.cfg|' > $@
 
 $(GrubFolder)/entries.cfg: $(filter kickstart/entry_%,$(KickstartTemplates)) | $$(@D)

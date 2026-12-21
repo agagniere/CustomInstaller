@@ -33,7 +33,7 @@ make iso                       # Build generated/Fedora_<version>_<arch>.iso
 make test                      # Run credential, checksum, and rendering regressions
 ```
 
-Individual dependency checks are `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, and `check/fat`.
+Individual dependency checks are `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, `check/credentials`, and `check/fat`.
 
 Cleanup targets have deliberately different scopes:
 
@@ -78,7 +78,7 @@ Set values in the environment or on the Make command line. The README recommends
 ( set -a && source ./values.sh && make iso )
 ```
 
-`Password` and `RootPassword` are expected to be crypt hashes, not plaintext; the default is generated with `openssl passwd`. Do not commit real hashes, private keys, or `values.sh`. `make summary` prints password hashes, so avoid sharing its raw output publicly.
+`Password` and `RootPassword` are required SHA-512 crypt hashes for `evaluate` and `iso`, with no insecure defaults. `help`, `summary`, `download`, and `certificates` remain usable without them. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, or `values.sh`.
 
 Only variables listed in `ExportedVariables` (`Makefile:64-65`) are substituted by `envsubst`. Add a variable to that list before using `${Variable}` in a kickstart template. Other Make variables, including `DefaultEntry`, `EmailAddress`, and country/city values, are not template-substitution variables unless explicitly added.
 
@@ -118,7 +118,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### High priority
 
-- [ ] **Replace the predictable default root/user credential.** `Makefile:44-51` defaults both passwords to the SHA-512 crypt hash of `admin` with the fixed salt `sugar`. An ISO built without overrides therefore creates known credentials. Require explicit password hashes or fail with a clear message instead of silently generating them.
+- [x] **Replace the predictable default root/user credential.** Removed the fixed `admin`/`sugar` default. `evaluate` and `iso` now validate both required SHA-512 crypt hashes before rendering or downloading; command-line hashes render literally.
 - [ ] **Ensure the selected ISO is actually verified.** `Makefile:333-336` checks the entire CHECKSUM file with `--ignore-missing`. A corrupt listed ISO fails, but an ISO omitted from that file can pass when another listed file verifies. Check the exact expected ISO entry and fail if it is absent or invalid.
 - [ ] **Stop template pipelines from hiding failures on macOS.** `Makefile:359-360` pipes `envsubst` into `sed` and then redirects to the output. With the default macOS recipe shell and `ENVSUBST=false`, `evaluate` returned success and created an output file; Linux's `pipefail` setting handles this particular case. Preserve every command's failure and write via a temporary file so partial output is not accepted.
 
