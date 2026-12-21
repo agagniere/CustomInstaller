@@ -219,7 +219,7 @@ summary: ## Sum up what the makefile will do, given the current configuration
 	@$(ECHO) "  to     $(PP_input)$(ExtractedFolder)$(EOC)"
 	@$(ECHO) "  using  $(PP_input)$(firstword $(XORRISO))$(EOC)\n"
 	@$(ECHO) "$(PP_section)$(PP_command)evaluate$(EOC)\n  will fill the values:"
-	@printf  "  - % -20s: %.40s\n" $(foreach var,$(ExportedVariables),$(var) '$(subst $(quote),,$(value $(var)))')
+	@printf  "  - % -20s: %.40s\n" $(foreach var,$(ExportedVariables),$(var) '$(if $(filter Password RootPassword,$(var)),[hidden]$(if $(value $(var)),, [missing]),$(subst $(quote),,$(value $(var))))')
 	@$(ECHO) "  in :$(addprefix \n  - ,$(KickstartTemplates))"
 	@$(ECHO) "  to     $(PP_input)$(KickstartFolder)$(EOC)"
 	@$(ECHO) "  using  $(PP_input)$(ENVSUBST)$(EOC)\n"

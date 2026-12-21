@@ -80,7 +80,7 @@ Then source the file before calling make. Use `gmake` instead of `make` on macOS
 ( set -a && source ./values.sh && make iso )
 ```
 
-`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them.
+`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them. `make summary` masks credential values.
 
 Run the regression tests with:
 
