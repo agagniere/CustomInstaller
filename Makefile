@@ -190,8 +190,9 @@ check_command        = command -v $(value $(1)) > /dev/null || \
 	"consider installing it or overriding the $(Bold)$(Italic)$(1)$(EOC) variable"
 # -------------------------------
 
-#Exporting variables for envsubst
-$(foreach varible,$(ExportedVariables),$(eval export $(variable)))
+# Export only template inputs. The loop variable and exported name must match:
+# a bare export would expand every Make variable, including crypt hashes.
+$(foreach variable,$(ExportedVariables),$(eval export $(variable)))
 
 # Phony rules
 
