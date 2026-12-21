@@ -260,7 +260,7 @@ check/fat: ## Check that FAT manipulation tools are installed
 	@$(call check_command,MKDIR_FAT)
 	@$(call check_command,CP_FAT)
 
-check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst ## Check that all requirements are installed
+check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/fat ## Check that all requirements are installed
 
 .PHONY: check/all check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst
 
@@ -351,7 +351,7 @@ $(MachineOwnerKey) $(MachineOwnerDER) &: | $$(@D) check/openssl
 $(MachineOwnerPEM): $(MachineOwnerDER) | $$(@D) check/openssl
 	$(OPENSSL) x509 -in $< -inform DER -outform PEM -out $@
 
-# Could be done with a single xorriso invocation but it seems MacOS' Make doesn't handle the &: syntax ?
+# TODO: should be done with a single xorriso invocation
 $(ExtractedBootloaders): $(OfficialIso) | $$(@D) check/xorriso
 	$(XORRISO) -osirrox on -indev $< -extract /EFI/BOOT/$(@F) $@
 	@touch $@
