@@ -79,6 +79,12 @@ Then source the file before calling make:
 ( set -a && source ./values.sh && make iso )
 ```
 
+Run the regression tests with:
+
+```bash
+make test
+```
+
 ## Adding a custom entry
 
 You want an ISO that install a specific set of packages, with a tailored partitioning scheme ? You don't have to write a GRUB configuration file !
@@ -126,6 +132,9 @@ General:
   summary               Sum up what the makefile will do, given the current configuration
   help                  Display this help
   raw_help              Display the help without color
+
+Validation:
+  test                  Run regression tests for credentials, downloads, and template rendering
 
 Check for requirements:
   check/downloader      Check that the choosen downloader is installed

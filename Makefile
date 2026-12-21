@@ -235,6 +235,13 @@ raw_help: ## Display the help without color
 
 .PHONY: default summary help
 
+##@ Validation
+
+test: ## Run regression tests for credentials, downloads, and template rendering
+	@MAKE="$(firstword $(MAKE))" MAKEFLAGS= sh tests/regression.sh
+
+.PHONY: test
+
 ##@ Check for requirements
 
 check/downloader: ## Check that the choosen downloader is installed

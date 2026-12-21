@@ -30,6 +30,7 @@ make evaluate                  # Render all kickstart templates
 make grub/config               # Generate generated/grub/grub.cfg
 make boot/image                # Build generated/efiboot.img
 make iso                       # Build generated/Fedora_<version>_<arch>.iso
+make test                      # Run credential, checksum, and rendering regressions
 ```
 
 Individual dependency checks are `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, and `check/fat`.
@@ -48,7 +49,7 @@ make clean/all                 # clean plus clean/downloads
 
 `clean` is broader than its help text may suggest: it removes the entire `generated/` directory, including certificates. `clean/downloads` and `clean/all` operate in the user's real Downloads directory, not a repository-local cache. Inspect `make summary` before using them with nondefault release, edition, or architecture values.
 
-There is no automated test, lint, or CI configuration. Validate changes with the narrowest applicable generation target, inspect the generated files, and use `make --dry-run <target>` to inspect commands without executing them. A full `iso` build downloads a large official ISO. Validating installation behavior additionally requires virtualization or target hardware.
+Run `make test` for the regression suite in `tests/regression.sh`. It covers credential validation, literal hash rendering, ISO guard ordering, checksum acceptance/rejection, and atomic template failures using isolated temporary directories. There is no lint or CI configuration. Also validate changes with the narrowest applicable generation target and inspect generated files. A full `iso` build downloads a large official ISO; installation behavior requires virtualization or target hardware.
 
 ## Dependencies and platform behavior
 
@@ -144,7 +145,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 - [ ] **Validate edition/architecture combinations per target.** Arbitrary values currently flow into download URLs and empty EFI names. For example, `Architecture=ppc64le` generates `BOOT.EFI`, `grub.efi`, and `mm.efi` because `ARCHEFI` and `ArchEFI` are only set for x86_64/aarch64. Allow download-only combinations where intended, but fail `extract`/`iso` early with clear errors and add correct mappings where ISO generation is supported.
 - [ ] **Verify the support matrix through full ISO builds.** `README.md:28-35` and `Makefile:21-27` now reflect the official Fedora 45 download listings and distinguish download-only secondary architectures. Download URLs and all nine edition/architecture CHECKSUM signatures were verified for Fedora 45, but ISO extraction, boot, and installation still need end-to-end testing on each supported combination.
 - [ ] **Fix the variable export loop typo.** `Makefile:194` iterates `varible` but expands undefined `variable`, resulting in a bare `export` that exports all Make variables rather than only `ExportedVariables`. Reproduced with unrelated `DefaultEntry` and `SignedIsoImage` in the recipe environment. Export exactly the intended names and test both defaults and environment-only `values.sh` usage.
-- [ ] **Validate composed Kickstart files in automation.** No test suite or CI exists. Add `ksvalidator`/pykickstart validation for every generated entry and smoke-test shard expansion, package sections, and hostname `%pre`/`%include`; current composition patterns are valid and should be preserved.
+- [ ] **Validate composed Kickstart files in automation.** A regression suite now exists, but it does not invoke pykickstart. Add `ksvalidator` validation for every generated entry and smoke-test shard expansion, package sections, and hostname `%pre`/`%include`; current composition patterns are valid and should be preserved.
 
 ### Documentation and future feature work
 
