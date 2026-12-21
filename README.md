@@ -82,6 +82,16 @@ Then source the file before calling make. Use `gmake` instead of `make` on macOS
 
 `Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them. `make summary` masks credential values.
 
+**After editing `values.sh` or any other build value, clean generated outputs, source the updated file again, and rebuild.** Make tracks file timestamps, not environment-variable changes, so rerunning `make` without cleaning can reuse stale Kickstarts, GRUB configuration, certificates, EFI images, or ISOs:
+
+```bash
+make clean/evaluated       # when changing Kickstart values
+make clean                 # when changing GRUB, certificate, or ISO values
+( set -a && source ./values.sh && make iso )
+```
+
+Use the narrowest appropriate clean target. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
+
 Run the regression tests with:
 
 ```bash

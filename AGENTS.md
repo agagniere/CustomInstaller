@@ -82,7 +82,7 @@ Set values in the environment or on the Make command line. The README recommends
 
 Only variables listed in `ExportedVariables` (`Makefile:64-65`) are substituted by `envsubst`. Add a variable to that list before using `${Variable}` in a kickstart template. Other Make variables, including `DefaultEntry`, `EmailAddress`, and country/city values, are not template-substitution variables unless explicitly added.
 
-Release/edition/architecture changes alter filenames, URLs, bootloader names, and output labels. Generated targets are timestamp-based and do not depend on the values of Make variables. After changing configuration, remove affected outputs with the appropriate `clean/*` target; merely rerunning `make iso` can reuse stale files. `make --always-make <target>` can force a narrow local rebuild, but it also forces prerequisites, including downloads and certificate generation, so prefer targeted cleaning.
+Release/edition/architecture changes alter filenames, URLs, bootloader names, and output labels. Generated targets are timestamp-based and do not depend on the values of Make variables. **After editing `values.sh` or any other build value, clean affected outputs, re-source the updated file, and rebuild.** Rerunning Make without cleaning can reuse stale Kickstarts, GRUB configuration, certificates, EFI images, or ISOs. Use the narrowest appropriate `clean/*` target. `make --always-make <target>` can force a narrow local rebuild, but it also forces prerequisites, including downloads and certificate generation, so prefer targeted cleaning.
 
 ## Kickstart template conventions
 
@@ -124,7 +124,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### Build correctness
 
-- [ ] **Invalidate outputs when configuration values change.** Rendered kickstarts, `generated/grub/entries.cfg`, certificates, EFI images, and ISOs do not depend on variable values. Reproduced: changing `UserName` and `DefaultEntry` and rerunning their targets left the old values in place. Add configuration stamp dependencies or another reliable invalidation mechanism.
+- [ ] **Invalidate outputs when configuration values change.** Rendered kickstarts, `generated/grub/entries.cfg`, certificates, EFI images, and ISOs do not depend on variable values. The README and this guide now require clean, re-source, rebuild after edits. For a structural fix, prototype an optional `values.mk` included as a normal prerequisite on a branch. Preserve lightweight environment/command-line configuration for `download`, which does not generate local artifacts.
 - [ ] **Remove stale outputs when templates are deleted or renamed.** The wildcard-computed target list no longer includes deleted sources, so old files remain in `generated/kickstart/`; a deleted `entry_minimal.cfg` also left its GRUB menu item behind. Reconcile generated directories with current sources before mapping them into the ISO.
 - [ ] **Validate shard references and `DefaultEntry`.** A nonexistent `%shard` and a nonexistent default menu ID both generated successfully in reproduction. Fail during generation with actionable errors rather than producing an unbootable or incomplete installer.
 - [ ] **Complete and correct phony declarations.** `raw_help` is absent from `.PHONY` at `Makefile:236`, and `check/fat` is absent at `Makefile:265`. Same-named files caused both targets to be reported as up to date in reproduction.
