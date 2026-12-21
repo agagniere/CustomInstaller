@@ -107,8 +107,56 @@ To add an installer, create an `entry_*.cfg`, compose the required shards, run `
 
 ## Security-sensitive changes
 
-TODO: If a Secure Boot use case emerges, complete the bootloader/MOK signing and enrollment workflow. Certificate generation is already implemented and the remaining steps are clear, but their implementation is not present in this repository. Decide whether to produce `SignedIsoImage`, wire the workflow into the ISO build as appropriate, and validate it on target hardware.
-
 `Notes.md` records that the module-signing-only key-usage OID `1.3.6.1.4.1.2312.16.1.2` causes firmware/shim/GRUB to ignore a key for boot-image validation. The current OpenSSL recipe instead uses `extendedKeyUsage=codeSigning`. Treat certificate extensions, Secure Boot enrollment, and bootloader signing as a separate workflow requiring hardware validation; a successful ISO build alone does not establish Secure Boot compatibility.
 
 Never commit `generated/certificates/MOK.priv`, real password hashes, or local `values.sh`. The current `.gitignore` excludes `generated/`, `extracted/`, and `values.sh`.
+
+## TODO: confirmed issues and future work
+
+Reviewed against the current Makefile and isolated reproductions. Items are ordered by impact, not by ease of fixing.
+
+### High priority
+
+- [ ] **Replace the predictable default root/user credential.** `Makefile:44-51` defaults both passwords to the SHA-512 crypt hash of `admin` with the fixed salt `sugar`. An ISO built without overrides therefore creates known credentials. Require explicit password hashes or fail with a clear message instead of silently generating them.
+- [ ] **Ensure the selected ISO is actually verified.** `Makefile:333-336` checks the entire CHECKSUM file with `--ignore-missing`. A corrupt listed ISO fails, but an ISO omitted from that file can pass when another listed file verifies. Check the exact expected ISO entry and fail if it is absent or invalid.
+- [ ] **Stop template pipelines from hiding failures on macOS.** `Makefile:359-360` pipes `envsubst` into `sed` and then redirects to the output. With the default macOS recipe shell and `ENVSUBST=false`, `evaluate` returned success and created an output file; Linux's `pipefail` setting handles this particular case. Preserve every command's failure and write via a temporary file so partial output is not accepted.
+
+### Build correctness
+
+- [ ] **Invalidate outputs when configuration values change.** Rendered kickstarts, `generated/grub/entries.cfg`, certificates, EFI images, and ISOs do not depend on variable values. Reproduced: changing `UserName` and `DefaultEntry` and rerunning their targets left the old values in place. Add configuration stamp dependencies or another reliable invalidation mechanism.
+- [ ] **Remove stale outputs when templates are deleted or renamed.** The wildcard-computed target list no longer includes deleted sources, so old files remain in `generated/kickstart/`; a deleted `entry_minimal.cfg` also left its GRUB menu item behind. Reconcile generated directories with current sources before mapping them into the ISO.
+- [ ] **Validate shard references and `DefaultEntry`.** A nonexistent `%shard` and a nonexistent default menu ID both generated successfully in reproduction. Fail during generation with actionable errors rather than producing an unbootable or incomplete installer.
+- [ ] **Complete and correct phony declarations.** `raw_help` is absent from `.PHONY` at `Makefile:236`, and `check/fat` is absent at `Makefile:265`. Same-named files caused both targets to be reported as up to date in reproduction.
+- [ ] **Make cleanup cover every declared output.** `clean/iso` removes only `IsoImage`, not `SignedIsoImage`; there is no focused target for `generated/grub/entries.cfg`, `generated/grub/grub.cfg`, or `generated/efiboot.img`. Align cleanup with the actual artifact set, especially if signing is added.
+- [ ] **Resolve the existing extraction TODO.** `Makefile:354-357` invokes xorriso separately for each bootloader. Consolidate extraction into one invocation and verify failure handling for all expected files.
+
+### Dependency and platform robustness
+
+- [ ] **Make dependency checks fail when tools are missing.** `check_command` at `Makefile:187-190` only prints a warning. Both `check/fat` and `check/all` returned status 0 while reporting missing `mkfs.fat`, `mmd`, and `mcopy`, so missing prerequisites do not stop dependent recipes reliably.
+- [ ] **Fix the checksum tool variable mismatch.** `check/shasum` checks undefined `SHA256SUM` at `Makefile:246-247`, while recipes use `SHA_SUM`. The check currently runs `command -v` with an empty name and still succeeds.
+- [ ] **Check every external tool used by recipes.** `boot/image` uses `du`, `tail`, `cut`, and `bc`, but `check/fat` does not check them. Add checks for the actual command set or remove avoidable dependencies.
+- [ ] **Fix macOS `du` compatibility or document a hard prerequisite.** `Makefile:377` requires GNU long options. Stock BSD `du` cannot run this recipe; use portable size calculation or explicitly select GNU `du`.
+- [ ] **Require a suitable GNU Make version explicitly.** The grouped target at `Makefile:341` needs GNU Make 4.3+, while macOS system Make 3.81 can parse the file but misinterpret it. Add an early version check with guidance to use `gmake`.
+- [ ] **Harden shell failure behavior consistently.** Strict `errexit`/`nounset`/`pipefail` is enabled only on non-Darwin hosts at `Makefile:85-96`. This contributes to platform-dependent failure masking; use a consistent, compatible recipe shell strategy.
+
+### Configuration and support coverage
+
+- [ ] **Validate edition/architecture combinations per target.** Arbitrary values currently flow into download URLs and empty EFI names. For example, `Architecture=ppc64le` generates `BOOT.EFI`, `grub.efi`, and `mm.efi` because `ARCHEFI` and `ArchEFI` are only set for x86_64/aarch64. Allow download-only combinations where intended, but fail `extract`/`iso` early with clear errors and add correct mappings where ISO generation is supported.
+- [ ] **Verify the support matrix through full ISO builds.** `README.md:28-35` and `Makefile:21-27` now reflect the official Fedora 45 download listings and distinguish download-only secondary architectures. Download URLs and all nine edition/architecture CHECKSUM signatures were verified for Fedora 45, but ISO extraction, boot, and installation still need end-to-end testing on each supported combination.
+- [ ] **Fix the variable export loop typo.** `Makefile:194` iterates `varible` but expands undefined `variable`, resulting in a bare `export` that exports all Make variables rather than only `ExportedVariables`. Reproduced with unrelated `DefaultEntry` and `SignedIsoImage` in the recipe environment. Export exactly the intended names and test both defaults and environment-only `values.sh` usage.
+- [ ] **Validate composed Kickstart files in automation.** No test suite or CI exists. Add `ksvalidator`/pykickstart validation for every generated entry and smoke-test shard expansion, package sections, and hostname `%pre`/`%include`; current composition patterns are valid and should be preserved.
+
+### Documentation and future feature work
+
+- [ ] **Align README claims with the implemented ISO pipeline.** The README says generated media works without disabling Secure Boot, but `make iso` neither signs bootloaders nor enrolls a MOK. Describe the current unsigned behavior and prerequisites accurately.
+- [ ] **Complete Secure Boot signing only when a use case justifies it.** Certificate generation exists, and bootloader/MOK signing is known to be achievable. Implement the remaining signing/enrollment steps, decide whether `SignedIsoImage` should be produced, wire the targets together, and validate on real firmware. This is future work, not a regression in the current unsigned build.
+- [ ] **Avoid exposing password hashes in routine output.** `make summary` prints truncated `Password` and `RootPassword` hashes at `Makefile:218-220`. Mask them by default while retaining enough non-sensitive configuration detail for debugging.
+
+### Reviewed and not listed as defects
+
+- The `%pre`-created `/tmp/hostname.cfg` followed by `%include` is supported Kickstart behavior.
+- Multiple `%packages` sections composed through `%ksappend` are valid.
+- `repo --name=updates` without a URL is valid for enabling a default repository.
+- A corrupt ISO listed in CHECKSUM fails verification; the narrower issue is an ISO absent from that file.
+- Generated `MOK.priv` permissions were `0600` in the isolated macOS check.
+- The xorriso dependency check worked with `/bin/sh` and Bash on the reviewed host; do not treat it as a confirmed cross-shell bug without another reproduction.

@@ -19,12 +19,12 @@
 ##
 
 ##
- # |         |  Workstation  |     Server    | KDE |
- # | ------- | ------------- | ------------- | --- |
- # | x86_64  |  To be tested |     Tested    | TBT |
- # | aarch64 |  To be tested | To be tested  | TBT |
- # | ppc64le |       X       | Download only | DLO |
- # |  s390x  |       X       | Download only |  X  |
+ # |         |  Workstation  |     Server    |      KDE      |
+ # | ------- | ------------- | ------------- | ------------- |
+ # | x86_64  |  To be tested |     Tested    | To be tested  |
+ # | aarch64 |  To be tested | To be tested  | To be tested  |
+ # | ppc64le |       X       | Download only | Download only |
+ # |  s390x  |       X       | Download only |       X       |
 ##
 
 # ---------- Customizable parameters ----------
@@ -33,7 +33,7 @@ ifeq "$(origin Downloader)" 'undefined'
 	Downloader      := $(shell command -v wget > /dev/null && echo wget || echo curl)
 endif
 
-FedoraVersion       ?= 44-1.7
+FedoraVersion       ?= 45-1.4
 
 # Workstation | KDE | Server
 FedoraEdition       ?= Workstation
