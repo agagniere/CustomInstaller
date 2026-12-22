@@ -51,6 +51,20 @@ if find "$sandbox" -type f -name '*.iso' | grep . > /dev/null; then
 fi
 pass 'ISO build requires credentials before downloading'
 
+new_sandbox phony-raw-help
+touch "$sandbox/raw_help"
+"$make_command" -C "$sandbox" --no-print-directory raw_help > "$sandbox/output" || fail 'raw_help runs with a same-named file'
+grep -F 'Usage:' "$sandbox/output" > /dev/null || fail 'raw_help is not blocked by a same-named file'
+pass 'raw_help runs despite a same-named file'
+
+new_sandbox phony-check-fat
+mkdir -p "$sandbox/check"
+touch "$sandbox/check/fat"
+"$make_command" -C "$sandbox" --no-print-directory check/fat MAKE_FAT=custom-installer-missing-fat-tool MKDIR_FAT=true CP_FAT=true > "$sandbox/output" 2>&1 || fail 'check/fat runs with a same-named file'
+grep -F 'Missing dependency' "$sandbox/output" > /dev/null || fail 'check/fat is not blocked by a same-named file'
+grep -F 'custom-installer-missing-fat-tool' "$sandbox/output" > /dev/null || fail 'check/fat checks the configured FAT tool'
+pass 'check/fat runs despite a same-named file'
+
 new_sandbox rendering
 "$make_command" -C "$sandbox" --no-print-directory evaluate Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'valid templates render'
 grep -F "rootpw --iscrypted '$password_hash'" "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'command-line hash renders literally'

@@ -236,7 +236,7 @@ help: ## Display this help
 raw_help: ## Display the help without color
 	@$(MAKE) help --no-print-directory PP_command= PP_section= PP_variable= EOC=
 
-.PHONY: default summary help
+.PHONY: default summary help raw_help
 
 ##@ Validation
 
@@ -300,7 +300,7 @@ check/fat: ## Check that FAT manipulation tools are installed
 
 check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/grub-default check/shards check/credentials check/fat ## Check that all requirements are installed
 
-.PHONY: check/all check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials
+.PHONY: check/all check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat
 
 ##@ Individual steps
 
