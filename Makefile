@@ -158,7 +158,8 @@ OfficialChecksum    := $(DownloadsFolder)/$(OfficialCheckName)
 MachineOwnerKey     := $(CertificateFolder)/MOK.priv
 MachineOwnerDER     := $(CertificateFolder)/MOK.der
 MachineOwnerPEM     := $(CertificateFolder)/MOK.pem
-ExtractedBootloaders:= $(addprefix $(ExtractedFolder)/,BOOT$(ARCHEFI).EFI grub$(ArchEFI).efi mm$(ArchEFI).efi)
+ExtractedBootloaderNames := BOOT$(ARCHEFI).EFI grub$(ArchEFI).efi mm$(ArchEFI).efi
+ExtractedBootloaders      := $(addprefix $(ExtractedFolder)/,$(ExtractedBootloaderNames))
 KickstartScripts    := $(KickstartTemplates:kickstart/%=$(KickstartFolder)/%)
 GrubEntries         := $(GrubFolder)/entries.cfg
 GrubConfig          := $(GrubFolder)/grub.cfg
@@ -409,10 +410,30 @@ $(MachineOwnerKey) $(MachineOwnerDER) &: | $$(@D) check/openssl
 $(MachineOwnerPEM): $(MachineOwnerDER) | $$(@D) check/openssl
 	$(OPENSSL) x509 -in $< -inform DER -outform PEM -out $@
 
-# TODO: should be done with a single xorriso invocation
-$(ExtractedBootloaders): $(OfficialIso) | $$(@D) check/xorriso
-	$(XORRISO) -osirrox on -indev $< -extract /EFI/BOOT/$(@F) $@
-	@touch $@
+# Extract as a set so a failed or partial extraction cannot leave a new
+# mixture of bootloaders. Verify every output before installing it.
+$(ExtractedBootloaders) &: $(OfficialIso) | $$(@D) check/xorriso
+	@set -e; \
+	temporary="$(ExtractedFolder)/.extract.tmp"; \
+	trap '$(RM) -r "$$temporary"' EXIT HUP INT TERM; \
+	$(RM) -r "$$temporary"; \
+	mkdir -p "$$temporary"; \
+	$(XORRISO) -osirrox on -indev $(OfficialIso) \
+		-extract /EFI/BOOT/BOOT$(ARCHEFI).EFI "$$temporary/BOOT$(ARCHEFI).EFI" \
+		-extract /EFI/BOOT/grub$(ArchEFI).efi "$$temporary/grub$(ArchEFI).efi" \
+		-extract /EFI/BOOT/mm$(ArchEFI).efi "$$temporary/mm$(ArchEFI).efi"; \
+	for name in $(ExtractedBootloaderNames); do \
+		if [ ! -f "$$temporary/$$name" ] || [ ! -s "$$temporary/$$name" ]; then \
+			$(ECHO) "$(PP_error)Missing or empty extracted bootloader: $(ExtractedFolder)/$$name$(EOC)"; \
+			exit 1; \
+		fi; \
+	done; \
+	for name in $(ExtractedBootloaderNames); do \
+		mv "$$temporary/$$name" "$(ExtractedFolder)/$$name"; \
+	done; \
+	touch $(ExtractedBootloaders); \
+	$(RM) -r "$$temporary"; \
+	trap - EXIT HUP INT TERM
 
 $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst check/credentials check/shards
 	# Render beside the target and rename only after both commands succeed.

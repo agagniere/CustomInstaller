@@ -149,6 +149,96 @@ touch "$sandbox/clean/iso" \
 [ -f "$sandbox/generated/grub/grub.cfg" ] || fail 'clean/iso preserves GRUB configuration'
 pass 'clean/iso removes both ISO outputs only'
 
+fake_xorriso="$temporary_root/fake-xorriso"
+cat > "$fake_xorriso" <<'EOF'
+#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$FAKE_XORRISO_LOG"
+if [ "${FAKE_XORRISO_FAIL:-0}" = 1 ]; then
+	printf 'simulated xorriso failure\n' >&2
+	exit 1
+fi
+while [ "$#" -gt 0 ]; do
+	if [ "$1" = '-extract' ]; then
+		source_path=$2
+		destination=$3
+		shift 3
+		name=${destination##*/}
+		if [ "${FAKE_XORRISO_OMIT:-}" != "$name" ]; then
+			mkdir -p "${destination%/*}"
+			printf '%s\n' "$source_path" > "$destination"
+		fi
+	else
+		shift
+	fi
+done
+EOF
+chmod +x "$fake_xorriso"
+
+new_extraction_sandbox() {
+	new_sandbox "$1"
+	mkdir -p "$sandbox/downloads"
+	printf 'official image\n' > "$sandbox/official.iso"
+	official_iso_hash=$($sha_sum "$sandbox/official.iso" | cut -d' ' -f1)
+	printf 'SHA256 (official.iso) = %s\n' "$official_iso_hash" > "$sandbox/official.checksum"
+	touch "$sandbox/fedora.gpg"
+	touch "$sandbox/official.checksum"
+	touch "$sandbox/official.iso"
+	: > "$sandbox/xorriso.log"
+}
+
+run_extract() {
+	FAKE_XORRISO_LOG="$sandbox/xorriso.log" \
+	FAKE_XORRISO_OMIT="${1:-}" \
+	FAKE_XORRISO_FAIL="${2:-0}" \
+	"$make_command" -C "$sandbox" --no-print-directory extract \
+		OfficialIso="$sandbox/official.iso" \
+		OfficialChecksum="$sandbox/official.checksum" \
+		FedoraKey="$sandbox/fedora.gpg" \
+		DownloadsFolder="$sandbox/downloads" \
+		Downloader=true GPG_VERIFY=true SHA_SUM="$sha_sum" \
+		XORRISO="$fake_xorriso"
+}
+
+new_extraction_sandbox extraction-success
+run_extract > "$sandbox/output" 2>&1 || fail 'successful extraction completes'
+call_count=$(wc -l < "$sandbox/xorriso.log" | tr -d '[:space:]')
+[ "$call_count" -eq 1 ] || fail 'extraction uses one xorriso invocation'
+for name in BOOTX64.EFI grubx64.efi mmx64.efi; do
+	[ -s "$sandbox/extracted/$name" ] || fail "extraction creates $name"
+	grep -F -- "-extract /EFI/BOOT/$name" "$sandbox/xorriso.log" > /dev/null || fail "extraction requests $name"
+done
+[ ! -e "$sandbox/extracted/.extract.tmp" ] || fail 'successful extraction removes its temporary directory'
+pass 'extract uses one xorriso invocation for all bootloaders'
+run_extract > "$sandbox/output-second" 2>&1 || fail 'unchanged extraction completes'
+call_count=$(wc -l < "$sandbox/xorriso.log" | tr -d '[:space:]')
+[ "$call_count" -eq 1 ] || fail 'unchanged extraction does not rerun xorriso'
+pass 'unchanged extraction is a no-op'
+
+new_extraction_sandbox extraction-command-failure
+if run_extract '' 1 > "$sandbox/output" 2>&1; then
+	fail 'xorriso failure is propagated'
+fi
+grep -F 'simulated xorriso failure' "$sandbox/output" > /dev/null || fail 'xorriso failure diagnostic is preserved'
+[ ! -e "$sandbox/extracted/.extract.tmp" ] || fail 'failed extraction removes its temporary directory'
+for name in BOOTX64.EFI grubx64.efi mmx64.efi; do
+	[ ! -e "$sandbox/extracted/$name" ] || fail 'failed extraction leaves partial outputs'
+done
+pass 'xorriso failure is propagated without partial outputs'
+
+for omitted in BOOTX64.EFI grubx64.efi mmx64.efi; do
+	new_extraction_sandbox "extraction-missing-$omitted"
+	if run_extract "$omitted" > "$sandbox/output" 2>&1; then
+		fail "missing $omitted is rejected"
+	fi
+	grep -F "Missing or empty extracted bootloader: extracted/$omitted" "$sandbox/output" > /dev/null || fail "missing $omitted has an actionable error"
+	[ ! -e "$sandbox/extracted/.extract.tmp" ] || fail "missing $omitted removes its temporary directory"
+	for name in BOOTX64.EFI grubx64.efi mmx64.efi; do
+		[ ! -e "$sandbox/extracted/$name" ] || fail "missing $omitted leaves partial outputs"
+	done
+	pass "missing $omitted is rejected without partial outputs"
+done
+
 checksum_sandbox="$temporary_root/checksums"
 mkdir -p "$checksum_sandbox/downloads"
 cp "$project_dir/Makefile" "$checksum_sandbox/Makefile"

@@ -51,7 +51,7 @@ make clean/all                 # clean plus clean/downloads
 
 `clean` is broader than its help text may suggest: it removes the entire `generated/` directory, including certificates. `clean/downloads` and `clean/all` operate in the user's real Downloads directory, not a repository-local cache. Inspect `make summary` before using them with nondefault release, edition, or architecture values.
 
-Run `make test` for the regression suite in `tests/regression.sh`. It covers credential validation, literal hash rendering, ISO guard ordering, checksum acceptance/rejection, atomic template failures, phony targets, and focused cleanup scopes using isolated temporary directories. There is no lint or CI configuration. Also validate changes with the narrowest applicable generation target and inspect generated files. A full `iso` build downloads a large official ISO; installation behavior requires virtualization or target hardware.
+Run `make test` for the regression suite in `tests/regression.sh`. It covers credential validation, literal hash rendering, ISO guard ordering, checksum acceptance/rejection, atomic template failures, phony targets, focused cleanup scopes, and grouped extraction success/failure handling using isolated temporary directories. There is no lint or CI configuration. Also validate changes with the narrowest applicable generation target and inspect generated files. A full `iso` build downloads a large official ISO; installation behavior requires virtualization or target hardware.
 
 ## Dependencies and platform behavior
 
@@ -104,7 +104,7 @@ To add an installer, create an `entry_*.cfg`, compose the required shards, run `
 - `IsoLabel` is `Fedora_<FedoraVersion>_<Architecture>`. GRUB locates the install media by this label, and the same label is embedded in kernel arguments. Keep the xorriso `-volid` and GRUB generation in sync if changing labeling.
 - Server images default to `netinst` and use a different ISO filename layout from Workstation/KDE Live images (`Makefile:120-133`). `FedoraMethod` is conditionally assigned for Server and can be overridden from the command line as shown in the README.
 - `x86_64` and `aarch64` use the primary Fedora channel; other listed architectures use `fedora-secondary`. Availability varies by edition and architecture, so confirm the computed URL with `make --dry-run download` before changing version mappings.
-- `extract` expects `BOOT<ARCHEFI>.EFI`, `grub<ArchEFI>.efi`, and `mm<ArchEFI>.efi` under `/EFI/BOOT` in the official image. Only `x86_64` and `aarch64` currently set the architecture-specific EFI names.
+- `extract` expects `BOOT<ARCHEFI>.EFI`, `grub<ArchEFI>.efi`, and `mm<ArchEFI>.efi` under `/EFI/BOOT` in the official image. Only `x86_64` and `aarch64` currently set the architecture-specific EFI names. A grouped rule extracts all three in one `xorriso` invocation, stages them in a temporary directory, verifies every expected regular file is nonempty, and installs the complete set only after validation.
 - The final xorriso command maps `generated/grub/grub.cfg` to `EFI/BOOT/grub.cfg`, maps all rendered files to `/kickstart`, and appends `generated/efiboot.img` as an EFI system partition (`Makefile:383-400`).
 - Downloaded files are touched after verification so their local timestamps reflect download time rather than upstream timestamps (`Makefile:324-339`). Preserve this if adjusting download rules; otherwise Make can repeatedly rebuild the ISO download.
 
@@ -131,7 +131,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 - [x] **Validate shard references and `DefaultEntry`.** `check/shards` reports missing references with file, line, and expected path before rendering. `check/grub-default` validates installer and fixed suffix IDs before public GRUB/ISO generation and direct entries rebuilds; invalid values preserve previous outputs. Regressions cover missing shards, unknown defaults, valid installer/fixed IDs, and output preservation.
 - [x] **Complete and correct phony declarations.** `raw_help` and `check/fat` are now declared phony. Regressions create same-named files and verify that both recipes still run.
 - [x] **Make cleanup cover every declared output.** `clean/iso` removes both `IsoImage` and `SignedIsoImage`; `clean/grub` removes `GrubEntries` and `GrubConfig`; and `clean/efi` removes `EfiBoot`. Regressions verify each focused scope and preservation of unrelated artifacts.
-- [ ] **Resolve the existing extraction TODO.** `Makefile:354-357` invokes xorriso separately for each bootloader. Consolidate extraction into one invocation and verify failure handling for all expected files.
+- [x] **Resolve the existing extraction TODO.** The grouped extraction rule uses one `xorriso` invocation for all bootloaders, stages them in a temporary directory, verifies every expected regular file is nonempty, and installs and touches the complete set only after validation. Regressions cover one-call success, no-op rebuilds, command failure, and each missing output without partial files.
 
 ### Dependency and platform robustness
 
