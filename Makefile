@@ -160,6 +160,7 @@ MachineOwnerDER     := $(CertificateFolder)/MOK.der
 MachineOwnerPEM     := $(CertificateFolder)/MOK.pem
 ExtractedBootloaders:= $(addprefix $(ExtractedFolder)/,BOOT$(ARCHEFI).EFI grub$(ArchEFI).efi mm$(ArchEFI).efi)
 KickstartScripts    := $(KickstartTemplates:kickstart/%=$(KickstartFolder)/%)
+GrubEntries         := $(GrubFolder)/entries.cfg
 GrubConfig          := $(GrubFolder)/grub.cfg
 IsoImage            := $(GeneratedFolder)/$(IsoLabel).iso
 SignedIsoImage      := $(GeneratedFolder)/$(IsoLabel)_signed.iso
@@ -343,15 +344,21 @@ clean/extracted: ## Remove files extracted from the official ISO
 clean/evaluated: ## Remove generated kickstart scripts
 	$(RM) -r $(KickstartFolder)
 
-clean/iso: ## Only remove generated ISO images
-	$(RM) $(IsoImage)
+clean/grub: ## Remove generated GRUB configuration files
+	$(RM) $(GrubEntries) $(GrubConfig)
+
+clean/efi: ## Remove the generated EFI boot image
+	$(RM) $(EfiBoot)
+
+clean/iso: ## Remove generated unsigned and signed ISO images
+	$(RM) $(IsoImage) $(SignedIsoImage)
 
 clean: clean/extracted ## Clean all generated and extracted files
 	$(RM) -r $(GeneratedFolder)
 
 clean/all: clean/downloads clean ## Remove all generated, extracted and downloaded files
 
-.PHONY: clean/downloads clean/certificates clean/extracted clean/evaluated clean/iso clean clean/all
+.PHONY: clean/downloads clean/certificates clean/extracted clean/evaluated clean/grub clean/efi clean/iso clean clean/all
 
 # Concrete rules
 
@@ -418,7 +425,7 @@ $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/en
 	$(RM) "$$temporary" && \
 	trap - EXIT HUP INT TERM
 
-$(GrubFolder)/entries.cfg: $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg | $$(@D) check/grub-default
+$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg | $$(@D) check/grub-default
 	printf "default=$(DefaultEntry)\n" > $@
 	printf "search --no-floppy --set=root --label '$(IsoLabel)'\n\n" >> $@
 	for entry in $(filter kickstart/entry_%,$(KickstartTemplates)) ; \
@@ -428,7 +435,7 @@ $(GrubFolder)/entries.cfg: $(filter kickstart/entry_%,$(KickstartTemplates)) gru
 		printf "menuentry '%s' --class fedora --class gnu --class os --id '%s' {\n\tset gfxpayload=keep\n\tlinuxefi /images/pxeboot/vmlinuz inst.stage2=hd:LABEL=$(IsoLabel) inst.repo=hd:LABEL=$(IsoLabel):/ inst.ks=hd:LABEL=$(IsoLabel):/%s quiet\n\tinitrdefi /images/pxeboot/initrd.img\n}\n\n" "$$title" "$$id" "$$entry" >> $@ ; \
 	done
 
-$(GrubConfig): grub/prefix.cfg $(GrubFolder)/entries.cfg grub/suffix.cfg | $$(@D)
+$(GrubConfig): grub/prefix.cfg $(GrubEntries) grub/suffix.cfg | $$(@D)
 	cat $^ > $@
 
 $(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) | $$(@D) check/fat

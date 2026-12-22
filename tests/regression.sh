@@ -103,6 +103,52 @@ for entry in desktop shutdown restart uefi-firmware; do
 done
 pass 'DefaultEntry validation accepts known IDs and rejects unknown IDs'
 
+new_sandbox cleanup-grub
+mkdir -p "$sandbox/generated/grub" "$sandbox/generated/kickstart" "$sandbox/clean"
+touch "$sandbox/clean/grub" \
+	"$sandbox/generated/grub/entries.cfg" \
+	"$sandbox/generated/grub/grub.cfg" \
+	"$sandbox/generated/efiboot.img" \
+	"$sandbox/generated/CleanupTest.iso" \
+	"$sandbox/generated/kickstart/common.cfg"
+"$make_command" -C "$sandbox" --no-print-directory clean/grub > /dev/null || fail 'clean/grub completes'
+[ ! -e "$sandbox/generated/grub/entries.cfg" ] || fail 'clean/grub removes entries.cfg'
+[ ! -e "$sandbox/generated/grub/grub.cfg" ] || fail 'clean/grub removes grub.cfg'
+[ -f "$sandbox/generated/efiboot.img" ] || fail 'clean/grub preserves the EFI image'
+[ -f "$sandbox/generated/CleanupTest.iso" ] || fail 'clean/grub preserves ISOs'
+[ -f "$sandbox/generated/kickstart/common.cfg" ] || fail 'clean/grub preserves Kickstarts'
+pass 'clean/grub removes only generated GRUB configuration'
+
+new_sandbox cleanup-efi
+mkdir -p "$sandbox/generated/grub" "$sandbox/generated/kickstart" "$sandbox/clean"
+touch "$sandbox/clean/efi" \
+	"$sandbox/generated/efiboot.img" \
+	"$sandbox/generated/grub/entries.cfg" \
+	"$sandbox/generated/grub/grub.cfg" \
+	"$sandbox/generated/CleanupTest.iso" \
+	"$sandbox/generated/kickstart/common.cfg"
+"$make_command" -C "$sandbox" --no-print-directory clean/efi > /dev/null || fail 'clean/efi completes'
+[ ! -e "$sandbox/generated/efiboot.img" ] || fail 'clean/efi removes efiboot.img'
+[ -f "$sandbox/generated/grub/entries.cfg" ] || fail 'clean/efi preserves entries.cfg'
+[ -f "$sandbox/generated/grub/grub.cfg" ] || fail 'clean/efi preserves grub.cfg'
+[ -f "$sandbox/generated/CleanupTest.iso" ] || fail 'clean/efi preserves ISOs'
+[ -f "$sandbox/generated/kickstart/common.cfg" ] || fail 'clean/efi preserves Kickstarts'
+pass 'clean/efi removes only the generated EFI image'
+
+new_sandbox cleanup-iso
+mkdir -p "$sandbox/generated/grub" "$sandbox/clean"
+touch "$sandbox/clean/iso" \
+	"$sandbox/generated/CleanupTest.iso" \
+	"$sandbox/generated/CleanupTest_signed.iso" \
+	"$sandbox/generated/efiboot.img" \
+	"$sandbox/generated/grub/grub.cfg"
+"$make_command" -C "$sandbox" --no-print-directory clean/iso IsoLabel=CleanupTest > /dev/null || fail 'clean/iso completes'
+[ ! -e "$sandbox/generated/CleanupTest.iso" ] || fail 'clean/iso removes the unsigned ISO'
+[ ! -e "$sandbox/generated/CleanupTest_signed.iso" ] || fail 'clean/iso removes the signed ISO'
+[ -f "$sandbox/generated/efiboot.img" ] || fail 'clean/iso preserves the EFI image'
+[ -f "$sandbox/generated/grub/grub.cfg" ] || fail 'clean/iso preserves GRUB configuration'
+pass 'clean/iso removes both ISO outputs only'
+
 checksum_sandbox="$temporary_root/checksums"
 mkdir -p "$checksum_sandbox/downloads"
 cp "$project_dir/Makefile" "$checksum_sandbox/Makefile"

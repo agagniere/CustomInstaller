@@ -90,7 +90,7 @@ make clean                 # when changing GRUB, certificate, or ISO values
 ( set -a && source ./values.sh && make iso )
 ```
 
-Use the narrowest appropriate clean target. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
+Use the narrowest appropriate clean target. `make clean/grub` removes only generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, and `make clean/iso` removes both unsigned and signed ISO images. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
 
 Run the regression tests with:
 
@@ -178,7 +178,9 @@ Removing generated files:
   clean/certificates    Remove certificates
   clean/extracted       Remove files extracted from the official ISO
   clean/evaluated       Remove generated kickstart scripts
-  clean/iso             Only remove generated ISO images
+  clean/grub            Remove generated GRUB configuration files
+  clean/efi             Remove the generated EFI boot image
+  clean/iso             Remove generated unsigned and signed ISO images
   clean                 Clean all generated and extracted files
   clean/all             Remove all generated, extracted and downloaded files
 ```
