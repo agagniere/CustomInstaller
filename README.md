@@ -80,7 +80,7 @@ Then source the file before calling make. Use `gmake` instead of `make` on macOS
 ( set -a && source ./values.sh && make iso )
 ```
 
-`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them. `make summary` masks credential values.
+`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
 **After editing `values.sh` or any other build value, clean generated outputs, source the updated file again, and rebuild.** Make tracks file timestamps, not environment-variable changes, so rerunning `make` without cleaning can reuse stale Kickstarts, GRUB configuration, certificates, EFI images, or ISOs:
 
@@ -220,8 +220,8 @@ evaluate
   will fill the values:
   - FullName            : Your NAME
   - UserName            : admin
-  - Password            : [...]
-  - RootPassword        : [...]
+  - Password            : [missing]
+  - RootPassword        : [missing]
   - TimeZone            : America/New_York
   - Languages           : en_US.utf8
   - KeyboardLayouts     : us

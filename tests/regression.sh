@@ -42,6 +42,23 @@ pass 'plaintext credentials are rejected'
 "$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'command-line SHA-512 hashes are accepted'
 pass 'command-line SHA-512 hashes are accepted'
 
+new_sandbox summary-credentials
+summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary Password= RootPassword= 2>&1)
+printf '%s\n' "$summary_output" | grep -F 'Password            : [missing]' > /dev/null || fail 'summary marks an unset password as missing'
+printf '%s\n' "$summary_output" | grep -F 'RootPassword        : [missing]' > /dev/null || fail 'summary marks an unset root password as missing'
+pass 'summary marks unset credentials as missing'
+
+summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary Password=dummy-password RootPassword=dummy-root-password 2>&1)
+printf '%s\n' "$summary_output" | grep -F 'Password            : [hidden]' > /dev/null || fail 'summary hides a provided password'
+printf '%s\n' "$summary_output" | grep -F 'RootPassword        : [hidden]' > /dev/null || fail 'summary hides a provided root password'
+if printf '%s\n' "$summary_output" | grep -F '[missing]' > /dev/null; then
+	fail 'summary marks provided credentials as missing'
+fi
+if printf '%s\n' "$summary_output" | grep -F -e 'dummy-password' -e 'dummy-root-password' > /dev/null; then
+	fail 'summary exposes credential values'
+fi
+pass 'summary hides provided credentials without marking them missing'
+
 new_sandbox iso-guard
 if "$make_command" -C "$sandbox" --no-print-directory iso > /dev/null 2>&1; then
 	fail 'ISO build requires credentials before downloading'

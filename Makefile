@@ -221,7 +221,7 @@ summary: ## Sum up what the makefile will do, given the current configuration
 	@$(ECHO) "  to     $(PP_input)$(ExtractedFolder)$(EOC)"
 	@$(ECHO) "  using  $(PP_input)$(firstword $(XORRISO))$(EOC)\n"
 	@$(ECHO) "$(PP_section)$(PP_command)evaluate$(EOC)\n  will fill the values:"
-	@printf  "  - % -20s: %.40s\n" $(foreach var,$(ExportedVariables),$(var) '$(if $(filter Password RootPassword,$(var)),[hidden]$(if $(value $(var)),, [missing]),$(subst $(quote),,$(value $(var))))')
+	@printf  "  - % -20s: %.40s\n" $(foreach var,$(ExportedVariables),$(var) '$(if $(filter Password RootPassword,$(var)),$(if $(value $(var)),[hidden],[missing]),$(subst $(quote),,$(value $(var))))')
 	@$(ECHO) "  in :$(addprefix \n  - ,$(KickstartTemplates))"
 	@$(ECHO) "  to     $(PP_input)$(KickstartFolder)$(EOC)"
 	@$(ECHO) "  using  $(PP_input)$(ENVSUBST)$(EOC)\n"
@@ -381,10 +381,10 @@ $(OfficialChecksum): $(FedoraKey) | $$(@D) check/downloader check/gpg_verifier
 	$(GPG_VERIFY) --keyring $< $@
 	@touch $@
 
+# Fedora signs BSD-style "SHA256 (file) = hash" entries. Match this ISO's
+# filename literally and require one valid 64-digit hash, not another file's.
 $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 	$(DOWNLOAD) $(OfficialIsoURL)/$(@F)
-	# Fedora signs BSD-style "SHA256 (file) = hash" entries. Match this ISO's
-	# filename literally and require one valid 64-digit hash, not another file's.
 	@expected=$$(awk -v file='($(@F))' 'index($$0, "SHA256 " file " = ") == 1 { hash = substr($$0, length($$0) - 63); if (hash !~ /^[0-9A-Fa-f][0-9A-Fa-f]*$$/ || length(hash) != 64 || seen++) exit 1; print hash }' $<) || { $(RM) "$@"; exit 1; }; \
 	actual=$$($(SHA_SUM) "$@" | cut -d' ' -f1) && \
 	if [ -z "$$expected" ] || [ "$$expected" != "$$actual" ]; then \

@@ -80,7 +80,7 @@ Set values in the environment or on the Make command line. The README recommends
 ( set -a && source ./values.sh && make iso )
 ```
 
-`Password` and `RootPassword` are required SHA-512 crypt hashes for `evaluate` and `iso`, with no insecure defaults. `help`, `summary`, `download`, and `certificates` remain usable without them. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, or `values.sh`. `make summary` masks credential values and marks missing ones.
+`Password` and `RootPassword` are required SHA-512 crypt hashes for `evaluate` and `iso`, with no insecure defaults. `help`, `summary`, `download`, and `certificates` remain usable without them. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, or `values.sh`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
 Only variables listed in `ExportedVariables` (`Makefile:64-65`) are substituted by `envsubst`. Add a variable to that list before using `${Variable}` in a kickstart template. Other Make variables, including `DefaultEntry`, `EmailAddress`, and country/city values, are not template-substitution variables unless explicitly added.
 
@@ -153,7 +153,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 - [ ] **Align README claims with the implemented ISO pipeline.** The README says generated media works without disabling Secure Boot, but `make iso` neither signs bootloaders nor enrolls a MOK. Describe the current unsigned behavior and prerequisites accurately.
 - [ ] **Complete Secure Boot signing only when a use case justifies it.** Certificate generation exists, and bootloader/MOK signing is known to be achievable. Implement the remaining signing/enrollment steps, decide whether `SignedIsoImage` should be produced, wire the targets together, and validate on real firmware. This is future work, not a regression in the current unsigned build.
-- [x] **Avoid exposing password hashes in routine output.** `make summary` now displays `[hidden]` for provided credentials and `[hidden] [missing]` when absent.
+- [x] **Avoid exposing password hashes in routine output.** `make summary` displays `[hidden]` for provided credentials and `[missing]` when absent.
 
 ### Reviewed and not listed as defects
 
