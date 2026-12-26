@@ -13,7 +13,7 @@ The ISO dependency chain:
 5. Generates GRUB entries from templates named `kickstart/entry_*.cfg`.
 6. Builds an EFI FAT image and appends it to a copy of the official ISO, adding the generated GRUB configuration and kickstart files.
 
-The separate `certificates` target generates a self-signed Machine Owner Key certificate and private key, but it is not a prerequisite of `iso`. This is partial groundwork for a possible Secure Boot workflow. Bootloader/MOK signing is known to be achievable, but the remaining integration has not been implemented here because there is currently no use case. The `SignedIsoImage` variable is also not wired into the build, and `make iso` does not enroll a MOK, invoke custom bootloader signing, or produce `SignedIsoImage`.
+The separate `certificates` target generates a self-signed Machine Owner Key certificate and private key. The optional `signed-iso` target retains the official shim and MOK manager, signs the official GRUB with that MOK, and produces `SignedIsoImage`; it maps only the public `MOK.der` into the ISO. The default `iso` target keeps the existing official-bootloader flow and does not require signing tools. Neither target enrolls a MOK or changes firmware, and a successful build or `sbverify` check does not establish Secure Boot compatibility on real hardware.
 
 ## Essential commands
 
@@ -30,10 +30,11 @@ make evaluate                  # Render all kickstart templates
 make grub/config               # Generate generated/grub/grub.cfg
 make boot/image                # Build generated/efiboot.img
 make iso                       # Build generated/Fedora_<version>_<arch>.iso
-make test                      # Run credential, checksum, and rendering regressions
+make signed-iso                # Build an ISO with official shim and MOK-signed GRUB
+make test                      # Run credential, checksum, rendering, and signing regressions
 ```
 
-Individual dependency checks are `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, `check/credentials`, and `check/fat`.
+Individual dependency checks are `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, `check/credentials`, and `check/fat`. The optional signing flow adds `check/sbsign`, `check/sbverify`, and `check/signing`; these are not prerequisites of `check/all` or the default `iso` target.
 
 Cleanup targets have deliberately different scopes:
 
@@ -42,6 +43,7 @@ make clean/evaluated           # generated/kickstart only
 make clean/grub                # generated GRUB configuration files only
 make clean/efi                 # generated/efiboot.img only
 make clean/iso                 # generated unsigned and signed ISOs only
+make clean/signed              # generated/signed and the signed ISO only
 make clean/certificates        # generated/certificates
 make clean/extracted           # extracted/
 make clean                     # extracted/ and all of generated/
@@ -55,7 +57,7 @@ Run `make test` for the regression suite in `tests/regression.sh`. It covers cre
 
 ## Dependencies and platform behavior
 
-The Makefile uses `wget` or `curl`, `gpgv`, `sha256sum` on Linux or `shasum --algorithm 256` on macOS, `openssl`, `xorriso`, `envsubst`, `mkfs.fat`, `mmd`, `mcopy`, and `bc`. Tool variables such as `Downloader`, `GPG_VERIFY`, `OPENSSL`, `XORRISO`, `ENVSUBST`, `MAKE_FAT`, `MKDIR_FAT`, and `CP_FAT` can be overridden when executable names differ.
+The Makefile uses `wget` or `curl`, `gpgv`, `sha256sum` on Linux or `shasum --algorithm 256` on macOS, `openssl`, `xorriso`, `envsubst`, `mkfs.fat`, `mmd`, `mcopy`, and `bc`. Tool variables such as `Downloader`, `GPG_VERIFY`, `OPENSSL`, `XORRISO`, `ENVSUBST`, `MAKE_FAT`, `MKDIR_FAT`, and `CP_FAT` can be overridden when executable names differ. The optional `signed-iso` flow also requires `sbsign` and `sbverify`, overridable as `SBSIGN` and `SBVERIFY`; these tools are not required by the default `iso` target or `check/all`.
 
 Important observed behavior:
 
@@ -106,11 +108,12 @@ To add an installer, create an `entry_*.cfg`, compose the required shards, run `
 - `x86_64` and `aarch64` use the primary Fedora channel; other listed architectures use `fedora-secondary`. Availability varies by edition and architecture, so confirm the computed URL with `make --dry-run download` before changing version mappings.
 - `extract` expects `BOOT<ARCHEFI>.EFI`, `grub<ArchEFI>.efi`, and `mm<ArchEFI>.efi` under `/EFI/BOOT` in the official image. Only `x86_64` and `aarch64` currently set the architecture-specific EFI names. A grouped rule extracts all three in one `xorriso` invocation, stages them in a temporary directory, verifies every expected regular file is nonempty, and installs the complete set only after validation.
 - The final xorriso command maps `generated/grub/grub.cfg` to `EFI/BOOT/grub.cfg`, maps all rendered files to `/kickstart`, and appends `generated/efiboot.img` as an EFI system partition (`Makefile:383-400`).
+- `signed-iso` uses the same mapping and boot flags, but appends `generated/signed/efiboot.img` and maps public `generated/certificates/MOK.der` as `/MOK.der`. Its signed EFI image starts as a copy of the unsigned image and replaces only `grub<ArchEFI>.efi` with the MOK-signed GRUB.
 - Downloaded files are touched after verification so their local timestamps reflect download time rather than upstream timestamps (`Makefile:324-339`). Preserve this if adjusting download rules; otherwise Make can repeatedly rebuild the ISO download.
 
 ## Security-sensitive changes
 
-`Notes.md` records that the module-signing-only key-usage OID `1.3.6.1.4.1.2312.16.1.2` causes firmware/shim/GRUB to ignore a key for boot-image validation. The current OpenSSL recipe instead uses `extendedKeyUsage=codeSigning`. Treat certificate extensions, Secure Boot enrollment, and bootloader signing as a separate workflow requiring hardware validation; a successful ISO build alone does not establish Secure Boot compatibility.
+`Notes.md` records that the module-signing-only key-usage OID `1.3.6.1.4.1.2312.16.1.2` causes firmware/shim/GRUB to ignore a key for boot-image validation. The current OpenSSL recipe instead uses `extendedKeyUsage=codeSigning`. The experiment branch keeps the official shim and MOK manager, signs only GRUB with the generated MOK, and maps only public `MOK.der`; never map or commit `MOK.priv`. Enrollment requires manual confirmation on the target firmware. Treat certificate extensions, Secure Boot enrollment, and bootloader signing as a separate workflow requiring hardware validation; a successful ISO build or `sbverify` alone does not establish Secure Boot compatibility.
 
 Never commit `generated/certificates/MOK.priv`, real password hashes, or local `values.sh`. The current `.gitignore` excludes `generated/`, `extracted/`, and `values.sh`.
 
@@ -151,8 +154,8 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### Documentation and future feature work
 
-- [ ] **Align README claims with the implemented ISO pipeline.** The README says generated media works without disabling Secure Boot, but `make iso` neither signs bootloaders nor enrolls a MOK. Describe the current unsigned behavior and prerequisites accurately.
-- [ ] **Complete Secure Boot signing only when a use case justifies it.** Certificate generation exists, and bootloader/MOK signing is known to be achievable. Implement the remaining signing/enrollment steps, decide whether `SignedIsoImage` should be produced, wire the targets together, and validate on real firmware. This is future work, not a regression in the current unsigned build.
+- [x] **Align README claims with the implemented ISO pipeline.** The README now distinguishes the official signed boot chain from the optional self-signed GRUB flow, and states the manual-enrollment and firmware-validation requirements instead of implying that every generated ISO is self-signed.
+- [ ] **Validate the self-signed GRUB flow on real firmware.** The experiment branch adds `signed-iso`, MOK-signed GRUB, signed EFI/ISO outputs, and manual-enrollment documentation. Remaining work is to enroll the public MOK on target hardware, verify that the official shim accepts the signed GRUB, test supported architectures, and decide whether to merge the branch. Build success and `sbverify` do not complete this validation.
 - [x] **Avoid exposing password hashes in routine output.** `make summary` displays `[hidden]` for provided credentials and `[missing]` when absent.
 
 ### Reviewed and not listed as defects

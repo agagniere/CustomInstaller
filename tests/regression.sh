@@ -264,6 +264,152 @@ for omitted in BOOTX64.EFI grubx64.efi mmx64.efi; do
 	pass "missing $omitted is rejected without partial outputs"
 done
 
+fake_sbsign="$temporary_root/fake-sbsign"
+cat > "$fake_sbsign" <<'EOF'
+#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$FAKE_SBSIGN_LOG"
+if [ "${FAKE_SBSIGN_FAIL:-0}" = 1 ]; then
+	printf 'simulated sbsign failure\n' >&2
+	exit 1
+fi
+output=
+input=
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--output)
+			output=$2
+			shift 2
+			;;
+		--key|--cert)
+			shift 2
+			;;
+		*)
+			input=$1
+			shift
+			;;
+	esac
+done
+if [ -z "$output" ] || [ -z "$input" ]; then
+	exit 2
+fi
+mkdir -p "${output%/*}"
+cp "$input" "$output"
+printf 'signed\n' >> "$output"
+EOF
+chmod +x "$fake_sbsign"
+
+fake_sbverify="$temporary_root/fake-sbverify"
+cat > "$fake_sbverify" <<'EOF'
+#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$FAKE_SBVERIFY_LOG"
+if [ "${FAKE_SBVERIFY_FAIL:-0}" = 1 ]; then
+	printf 'simulated sbverify failure\n' >&2
+	exit 1
+fi
+for last in "$@"; do :; done
+test -s "$last"
+EOF
+chmod +x "$fake_sbverify"
+
+new_signing_sandbox() {
+	new_extraction_sandbox "$1"
+	run_extract > /dev/null 2>&1 || fail 'signing sandbox extraction'
+	mkdir -p "$sandbox/generated/certificates"
+	printf 'private key\n' > "$sandbox/generated/certificates/MOK.priv"
+	printf 'public DER\n' > "$sandbox/generated/certificates/MOK.der"
+	printf 'public PEM\n' > "$sandbox/generated/certificates/MOK.pem"
+	: > "$sandbox/sbsign.log"
+	: > "$sandbox/sbverify.log"
+}
+
+run_signing_make() {
+	sbsign_failure=$1
+	sbverify_failure=$2
+	shift 2
+	FAKE_SBSIGN_LOG="$sandbox/sbsign.log" \
+	FAKE_SBVERIFY_LOG="$sandbox/sbverify.log" \
+	FAKE_SBSIGN_FAIL="$sbsign_failure" \
+	FAKE_SBVERIFY_FAIL="$sbverify_failure" \
+	"$make_command" -C "$sandbox" --no-print-directory "$@" \
+		OfficialIso="$sandbox/official.iso" \
+		OfficialChecksum="$sandbox/official.checksum" \
+		FedoraKey="$sandbox/fedora.gpg" \
+		DownloadsFolder="$sandbox/downloads" \
+		Downloader=true GPG_VERIFY=true SHA_SUM="$sha_sum" \
+		SBSIGN="$fake_sbsign" SBVERIFY="$fake_sbverify"
+}
+
+new_signing_sandbox signing-success
+run_signing_make 0 0 generated/signed/grubx64.efi > "$sandbox/output" 2>&1 || fail 'MOK-signed GRUB builds'
+[ -s "$sandbox/generated/signed/grubx64.efi" ] || fail 'signed GRUB output exists'
+grep -F -- '--key generated/certificates/MOK.priv' "$sandbox/sbsign.log" > /dev/null || fail 'sbsign uses the MOK private key'
+grep -F -- '--cert generated/certificates/MOK.pem' "$sandbox/sbsign.log" > /dev/null || fail 'sbsign uses the MOK certificate'
+grep -F -- 'extracted/grubx64.efi' "$sandbox/sbsign.log" > /dev/null || fail 'sbsign signs the official GRUB'
+grep -F -- '--cert generated/certificates/MOK.pem' "$sandbox/sbverify.log" > /dev/null || fail 'sbverify checks the MOK signature'
+[ ! -e "$sandbox/generated/signed/grubx64.efi.tmp" ] || fail 'signing removes its temporary output'
+pass 'signed GRUB uses the official input and MOK credentials'
+
+new_signing_sandbox signing-failure
+if run_signing_make 1 0 generated/signed/grubx64.efi > "$sandbox/output" 2>&1; then
+	fail 'sbsign failure is propagated'
+fi
+grep -F 'simulated sbsign failure' "$sandbox/output" > /dev/null || fail 'sbsign failure diagnostic is preserved'
+[ ! -e "$sandbox/generated/signed/grubx64.efi" ] || fail 'failed signing leaves no signed GRUB'
+[ ! -e "$sandbox/generated/signed/grubx64.efi.tmp" ] || fail 'failed signing removes temporary output'
+pass 'sbsign failure is propagated without output'
+
+new_signing_sandbox signing-verify-failure
+if run_signing_make 0 1 generated/signed/grubx64.efi > "$sandbox/output" 2>&1; then
+	fail 'sbverify failure is propagated'
+fi
+grep -F 'simulated sbverify failure' "$sandbox/output" > /dev/null || fail 'sbverify failure diagnostic is preserved'
+[ ! -e "$sandbox/generated/signed/grubx64.efi" ] || fail 'failed verification leaves no signed GRUB'
+[ ! -e "$sandbox/generated/signed/grubx64.efi.tmp" ] || fail 'failed verification removes temporary output'
+pass 'sbverify failure is propagated without output'
+
+new_sandbox signing-guard
+if "$make_command" -C "$sandbox" --no-print-directory signed-iso > "$sandbox/output" 2>&1; then
+	fail 'signed ISO build requires credentials before downloading'
+fi
+if find "$sandbox" -type f -name '*.iso' | grep . > /dev/null; then
+	fail 'signed ISO guard does not create downloads'
+fi
+pass 'signed ISO build requires credentials before downloading'
+
+new_sandbox signing-graph
+graph_output=$("$make_command" -C "$sandbox" --no-print-directory --dry-run signed-iso Password=dummy RootPassword=dummy 2>&1) || fail 'signed-iso dry-run completes'
+printf '%s\n' "$graph_output" | grep -F -- '--key generated/certificates/MOK.priv' > /dev/null || fail 'signed graph includes MOK signing'
+printf '%s\n' "$graph_output" | grep -F -- 'mcopy -o -i' > /dev/null || fail 'signed graph replaces GRUB in the EFI image'
+printf '%s\n' "$graph_output" | grep -F -- '-map generated/certificates/MOK.der MOK.der' > /dev/null || fail 'signed ISO maps the public MOK'
+printf '%s\n' "$graph_output" | grep -F -- 'generated/signed/efiboot.img' > /dev/null || fail 'signed ISO appends the signed EFI image'
+if printf '%s\n' "$graph_output" | grep -F -- '-map generated/certificates/MOK.priv' > /dev/null; then
+	fail 'signed ISO maps the private MOK'
+fi
+pass 'signed ISO graph uses signed GRUB and only the public MOK'
+
+unsigned_output=$("$make_command" -C "$sandbox" --no-print-directory --dry-run iso Password=dummy RootPassword=dummy 2>&1) || fail 'unsigned iso dry-run completes'
+if printf '%s\n' "$unsigned_output" | grep -F -e 'sbsign' -e 'sbverify' -e 'generated/signed' > /dev/null; then
+	fail 'unsigned ISO requires the signing flow'
+fi
+pass 'unsigned ISO remains independent of signing tools'
+
+new_sandbox cleanup-signed
+mkdir -p "$sandbox/generated/signed" "$sandbox/clean"
+touch "$sandbox/clean/signed" \
+	"$sandbox/generated/signed/grubx64.efi" \
+	"$sandbox/generated/signed/efiboot.img" \
+	"$sandbox/generated/CleanupTest_signed.iso" \
+	"$sandbox/generated/CleanupTest.iso" \
+	"$sandbox/generated/efiboot.img"
+"$make_command" -C "$sandbox" --no-print-directory clean/signed IsoLabel=CleanupTest > /dev/null || fail 'clean/signed completes'
+[ ! -e "$sandbox/generated/signed" ] || fail 'clean/signed removes signed intermediates'
+[ ! -e "$sandbox/generated/CleanupTest_signed.iso" ] || fail 'clean/signed removes the signed ISO'
+[ -f "$sandbox/generated/CleanupTest.iso" ] || fail 'clean/signed preserves the unsigned ISO'
+[ -f "$sandbox/generated/efiboot.img" ] || fail 'clean/signed preserves the unsigned EFI image'
+pass 'clean/signed removes only self-signed artifacts'
+
 checksum_sandbox="$temporary_root/checksums"
 mkdir -p "$checksum_sandbox/downloads"
 cp "$project_dir/Makefile" "$checksum_sandbox/Makefile"

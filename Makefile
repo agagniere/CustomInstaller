@@ -76,6 +76,8 @@ ENVSUBST            := envsubst
 MAKE_FAT            := mkfs.fat
 MKDIR_FAT           := mmd
 CP_FAT              := mcopy
+SBSIGN              := sbsign
+SBVERIFY            := sbverify
 
 # Folders
 GeneratedFolder     := generated
@@ -83,6 +85,7 @@ ExtractedFolder     := extracted
 CertificateFolder   := $(GeneratedFolder)/certificates
 KickstartFolder     := $(GeneratedFolder)/kickstart
 GrubFolder          := $(GeneratedFolder)/grub
+SignedFolder        := $(GeneratedFolder)/signed
 
 # OS specific
 ifeq "$(shell uname)" "Darwin"
@@ -159,7 +162,10 @@ MachineOwnerKey     := $(CertificateFolder)/MOK.priv
 MachineOwnerDER     := $(CertificateFolder)/MOK.der
 MachineOwnerPEM     := $(CertificateFolder)/MOK.pem
 ExtractedBootloaderNames := BOOT$(ARCHEFI).EFI grub$(ArchEFI).efi mm$(ArchEFI).efi
-ExtractedBootloaders      := $(addprefix $(ExtractedFolder)/,$(ExtractedBootloaderNames))
+OfficialShim          := $(ExtractedFolder)/BOOT$(ARCHEFI).EFI
+OfficialGrub          := $(ExtractedFolder)/grub$(ArchEFI).efi
+OfficialMokManager    := $(ExtractedFolder)/mm$(ArchEFI).efi
+ExtractedBootloaders  := $(OfficialShim) $(OfficialGrub) $(OfficialMokManager)
 KickstartScripts    := $(KickstartTemplates:kickstart/%=$(KickstartFolder)/%)
 GrubEntries         := $(GrubFolder)/entries.cfg
 GrubConfig          := $(GrubFolder)/grub.cfg
@@ -167,6 +173,8 @@ IsoImage            := $(GeneratedFolder)/$(IsoLabel).iso
 SignedIsoImage      := $(GeneratedFolder)/$(IsoLabel)_signed.iso
 EfiBootFiles        := $(ExtractedBootloaders) $(GrubConfig)
 EfiBoot             := $(GeneratedFolder)/efiboot.img
+SignedGrub          := $(SignedFolder)/grub$(ArchEFI).efi
+SignedEfiBoot       := $(SignedFolder)/efiboot.img
 # ---------------------------------------
 
 # ---------- Make Configuration ----------
@@ -242,7 +250,7 @@ raw_help: ## Display the help without color
 
 ##@ Validation
 
-test: ## Run regression tests for credentials, downloads, and template rendering
+test: ## Run regression tests for installer builds and optional signing
 	@MAKE="$(firstword $(MAKE))" MAKEFLAGS= sh tests/regression.sh
 
 .PHONY: test
@@ -300,9 +308,17 @@ check/fat: ## Check that FAT manipulation tools are installed
 	@$(call check_command,MKDIR_FAT)
 	@$(call check_command,CP_FAT)
 
+check/sbsign: ## Check that the optional EFI signing tool is installed
+	@$(call check_command,SBSIGN)
+
+check/sbverify: ## Check that the optional EFI signature verifier is installed
+	@$(call check_command,SBVERIFY)
+
+check/signing: check/openssl check/sbsign check/sbverify ## Check tools for the optional self-signed GRUB flow
+
 check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/grub-default check/shards check/credentials check/fat ## Check that all requirements are installed
 
-.PHONY: check/all check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat
+.PHONY: check/all check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat check/sbsign check/sbverify check/signing
 
 ##@ Individual steps
 
@@ -329,7 +345,11 @@ boot/image: $(EfiBoot) ## Generate an image used to boot in EFI mode
 iso: check/credentials check/shards check/grub-default ## Generate a bootable ISO image
 	@$(MAKE) --no-print-directory $(IsoImage)
 
-.PHONY: iso
+# Check optional signing tools before the sub-make can download the official ISO.
+signed-iso: check/credentials check/shards check/grub-default check/signing ## Generate an ISO with MOK-signed GRUB
+	@$(MAKE) --no-print-directory $(SignedIsoImage)
+
+.PHONY: iso signed-iso
 
 ##@ Removing generated files
 
@@ -354,16 +374,19 @@ clean/efi: ## Remove the generated EFI boot image
 clean/iso: ## Remove generated unsigned and signed ISO images
 	$(RM) $(IsoImage) $(SignedIsoImage)
 
+clean/signed: ## Remove self-signed boot artifacts and the signed ISO
+	$(RM) -r $(SignedFolder) $(SignedIsoImage)
+
 clean: clean/extracted ## Clean all generated and extracted files
 	$(RM) -r $(GeneratedFolder)
 
 clean/all: clean/downloads clean ## Remove all generated, extracted and downloaded files
 
-.PHONY: clean/downloads clean/certificates clean/extracted clean/evaluated clean/grub clean/efi clean/iso clean clean/all
+.PHONY: clean/downloads clean/certificates clean/extracted clean/evaluated clean/grub clean/efi clean/iso clean/signed clean clean/all
 
 # Concrete rules
 
-$(DownloadsFolder) $(GeneratedFolder) $(ExtractedFolder) $(CertificateFolder) $(KickstartFolder) $(GrubFolder):
+$(DownloadsFolder) $(GeneratedFolder) $(ExtractedFolder) $(CertificateFolder) $(KickstartFolder) $(GrubFolder) $(SignedFolder):
 	mkdir -p $@
 
 # --------------- Second Expansion ---------------
@@ -435,6 +458,20 @@ $(ExtractedBootloaders) &: $(OfficialIso) | $$(@D) check/xorriso
 	$(RM) -r "$$temporary"; \
 	trap - EXIT HUP INT TERM
 
+$(SignedGrub): $(OfficialGrub) $(MachineOwnerKey) $(MachineOwnerPEM) | $$(@D) check/signing
+	@set -e; \
+	temporary="$@.tmp"; \
+	trap '$(RM) "$$temporary"' EXIT HUP INT TERM; \
+	$(RM) "$$temporary"; \
+	$(SBSIGN) --key $(MachineOwnerKey) --cert $(MachineOwnerPEM) --output "$$temporary" $(OfficialGrub); \
+	$(SBVERIFY) --cert $(MachineOwnerPEM) "$$temporary"; \
+	if [ ! -f "$$temporary" ] || [ ! -s "$$temporary" ]; then \
+		$(ECHO) "$(PP_error)Signed GRUB output is missing or empty.$(EOC)"; \
+		exit 1; \
+	fi; \
+	mv "$$temporary" "$@"; \
+	trap - EXIT HUP INT TERM
+
 $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg | $$(@D) check/envsubst check/credentials check/shards
 	# Render beside the target and rename only after both commands succeed.
 	# This preserves the previous valid file and propagates failures on all shells.
@@ -467,6 +504,20 @@ $(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) | $$(@D) check/fat
 	$(MKDIR_FAT) -i $@ "::/EFI" "::/EFI/BOOT"
 	$(CP_FAT) -i $@ $^ "::/EFI/BOOT"
 
+$(SignedEfiBoot): $(EfiBoot) $(SignedGrub) | $$(@D) check/fat
+	@set -e; \
+	temporary="$@.tmp"; \
+	trap '$(RM) "$$temporary"' EXIT HUP INT TERM; \
+	$(RM) "$$temporary"; \
+	cp $(EfiBoot) "$$temporary"; \
+	$(CP_FAT) -o -i "$$temporary" $(SignedGrub) "::/EFI/BOOT/grub$(ArchEFI).efi"; \
+	if [ ! -f "$$temporary" ] || [ ! -s "$$temporary" ]; then \
+		$(ECHO) "$(PP_error)Signed EFI image is missing or empty.$(EOC)"; \
+		exit 1; \
+	fi; \
+	mv "$$temporary" "$@"; \
+	trap - EXIT HUP INT TERM
+
 $(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) | $$(@D) check/xorriso
 	$(RM) $@
 	$(XORRISO) \
@@ -481,6 +532,27 @@ $(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) | $$(@D
 		-volid "$(IsoLabel)" --preparer "$(FullName)" \
 		-partition_offset 16 \
 		-append_partition 2 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B' $(EfiBoot) \
+		-appended_part_as_gpt \
+		-eltorito-alt-boot \
+		-e '--interval:appended_partition_2:all::' \
+		-no-emul-boot
+
+# Keep this in sync with IsoImage; only the EFI image and public MOK map differ.
+$(SignedIsoImage): $(OfficialIso) $(GrubConfig) $(SignedEfiBoot) $(KickstartScripts) $(MachineOwnerDER) | $$(@D) check/xorriso
+	$(RM) $@
+	$(XORRISO) \
+		-indev $(OfficialIso) \
+		-outdev $@ \
+		-map $(GrubConfig)      EFI/BOOT/grub.cfg \
+		-map $(KickstartFolder) kickstart \
+		-map $(MachineOwnerDER) MOK.der \
+		-chmod_r a+r,a-w / -- \
+		-as mkisofs \
+		-iso-level 3 -full-iso9660-filenames \
+		-joliet -joliet-long -rational-rock \
+		-volid "$(IsoLabel)" --preparer "$(FullName)" \
+		-partition_offset 16 \
+		-append_partition 2 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B' $(SignedEfiBoot) \
 		-appended_part_as_gpt \
 		-eltorito-alt-boot \
 		-e '--interval:appended_partition_2:all::' \

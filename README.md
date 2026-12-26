@@ -2,7 +2,7 @@
 
 This set of scripts allows one to generate an ISO image with a custom set of RPMs and an automated installation script.
 
-The generated ISO can then be restored to a USB key and perform a tailored installation of Fedora, without having to disable Secure Boot.
+The generated ISO can be restored to a USB key for a tailored Fedora installation. The default `iso` target reuses Fedora's official signed boot chain, so Secure Boot can remain enabled when that chain validates on the target firmware. The optional `signed-iso` flow instead signs GRUB with a local MOK; it requires manual key enrollment and hardware validation, as described below.
 
 ## As a downloader
 
@@ -90,13 +90,40 @@ make clean                 # when changing GRUB, certificate, or ISO values
 ( set -a && source ./values.sh && make iso )
 ```
 
-Use the narrowest appropriate clean target. `make clean/grub` removes only generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, and `make clean/iso` removes both unsigned and signed ISO images. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
+Use the narrowest appropriate clean target. `make clean/grub` removes only generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, `make clean/iso` removes both unsigned and signed ISO images, and `make clean/signed` removes `generated/signed` plus the signed ISO. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
 
 Run the regression tests with:
 
 ```bash
 make test
 ```
+
+## Optional self-signed GRUB flow
+
+The default `iso` target keeps the existing official-bootloader flow and does not require signing tools. The experimental `signed-iso` target retains the official shim and MOK manager, signs the official GRUB with the generated Machine Owner Key (MOK), and produces a separate signed ISO. It does not enroll the key or change firmware.
+
+In addition to the normal build tools, this flow requires `sbsign` and `sbverify` (commonly provided by `sbsigntools`). Override `SBSIGN` and `SBVERIFY` when their executable names or paths differ:
+
+```bash
+gmake signed-iso
+# Or select the tools explicitly:
+gmake signed-iso SBSIGN=/path/to/sbsign SBVERIFY=/path/to/sbverify
+```
+
+`Password` and `RootPassword` are required just as they are for `iso`. If the MOK files are absent, the build generates them; `gmake certificates` can also be run separately to create or inspect them.
+
+Outputs include:
+
+- `generated/Fedora_<version>_<arch>_signed.iso`
+- `generated/signed/grub<ArchEFI>.efi` — the MOK-signed GRUB
+- `generated/signed/efiboot.img` — the official shim/MOK manager with signed GRUB
+- `generated/certificates/MOK.der` — the public certificate to enroll
+
+The signed ISO maps the public certificate as `/MOK.der`. It never maps `MOK.priv`; keep that private key secret and back it up securely.
+
+To use the signed GRUB with Secure Boot, enroll the **public** `MOK.der` through the target firmware's shim/MOK manager and confirm its fingerprint during the enrollment reboot. On a Linux system with `mokutil`, `sudo mokutil --import generated/certificates/MOK.der` can stage the enrollment instead; the exact prompt and key-selection UI vary by firmware. Enrollment requires manual confirmation and is not performed by Make.
+
+Before enrollment, the signed GRUB may be rejected. After enrollment, boot the signed ISO with Secure Boot enabled and verify that the official shim accepts the signed GRUB and the official kernel/initrd. `sbverify` checks the signature, but neither it nor a successful ISO build proves firmware compatibility. Use `gmake clean/signed` to remove the signed intermediates and signed ISO; `gmake clean/certificates` removes the MOK files separately.
 
 ## Adding a custom entry
 
@@ -147,7 +174,7 @@ General:
   raw_help              Display the help without color
 
 Validation:
-  test                  Run regression tests for credentials, downloads, and template rendering
+  test                  Run regression tests for installer builds and optional signing
 
 Check for requirements:
   check/downloader      Check that the choosen downloader is installed
@@ -160,6 +187,9 @@ Check for requirements:
   check/shards          Check that every referenced Kickstart shard exists
   check/credentials     Check that both installation password hashes are provided
   check/fat             Check that FAT manipulation tools are installed
+  check/sbsign          Check that the optional EFI signing tool is installed
+  check/sbverify        Check that the optional EFI signature verifier is installed
+  check/signing         Check tools for the optional self-signed GRUB flow
   check/all             Check that all requirements are installed
 
 Individual steps:
@@ -172,6 +202,7 @@ Individual steps:
 
 ISO Generation:
   iso                   Generate a bootable ISO image
+  signed-iso            Generate an ISO with MOK-signed GRUB
 
 Removing generated files:
   clean/downloads       Remove downloaded files
@@ -181,6 +212,7 @@ Removing generated files:
   clean/grub            Remove generated GRUB configuration files
   clean/efi             Remove the generated EFI boot image
   clean/iso             Remove generated unsigned and signed ISO images
+  clean/signed          Remove self-signed boot artifacts and the signed ISO
   clean                 Clean all generated and extracted files
   clean/all             Remove all generated, extracted and downloaded files
 ```
