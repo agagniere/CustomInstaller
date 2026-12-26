@@ -51,7 +51,7 @@ make clean/all                 # clean plus clean/downloads
 
 `clean` is broader than its help text may suggest: it removes the entire `generated/` directory, including certificates. `clean/downloads` and `clean/all` operate in the user's real Downloads directory, not a repository-local cache. Inspect `make summary` before using them with nondefault release, edition, or architecture values.
 
-Run `make test` for the regression suite in `tests/regression.sh`. It covers credential validation, literal hash rendering, ISO guard ordering, checksum acceptance/rejection, atomic template failures, phony targets, focused cleanup scopes, and grouped extraction success/failure handling using isolated temporary directories. There is no lint or CI configuration. Also validate changes with the narrowest applicable generation target and inspect generated files. A full `iso` build downloads a large official ISO; installation behavior requires virtualization or target hardware.
+Run `make test` for the regression suite in `tests/regression.sh`. It covers credential validation, literal hash rendering, ISO guard ordering, checksum acceptance/rejection, atomic template failures, phony targets, focused cleanup scopes, grouped extraction success/failure handling, and dependency-variable selection using isolated temporary directories. There is no lint or CI configuration. Also validate changes with the narrowest applicable generation target and inspect generated files. A full `iso` build downloads a large official ISO; installation behavior requires virtualization or target hardware.
 
 ## Dependencies and platform behavior
 
@@ -64,7 +64,7 @@ Important observed behavior:
 - Linux recipes use Bash with `errexit`, `nounset`, and `pipefail`; macOS uses the default shell and different `echo`, checksum, and Downloads-directory logic (`Makefile:85-96`). Test platform-specific changes on both where possible.
 - `boot/image` uses GNU-style `du --bytes --total --summarize` and `bc` (`Makefile:375-381`). BSD `du` does not accept those long options, so this step needs GNU coreutils or a portability fix on macOS.
 - `check/all` only prints missing-tool warnings; its helper does not return a failing status. It returned success while reporting missing FAT tools. Do not use its exit code as the sole readiness check.
-- `check/shasum` tests `SHA256SUM`, but the recipes use `SHA_SUM` (`Makefile:89-95`, `Makefile:246-247`, `Makefile:333-335`). Consequently the check can inspect an empty command. Keep these names consistent if touching dependency validation.
+- `check/shasum` checks `SHA_SUM`, the same variable used by the ISO checksum recipes. Keep these names consistent if touching dependency validation.
 
 ## Configuration
 
@@ -136,7 +136,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 ### Dependency and platform robustness
 
 - [ ] **Make dependency checks fail when tools are missing.** `check_command` at `Makefile:187-190` only prints a warning. Both `check/fat` and `check/all` returned status 0 while reporting missing `mkfs.fat`, `mmd`, and `mcopy`, so missing prerequisites do not stop dependent recipes reliably.
-- [ ] **Fix the checksum tool variable mismatch.** `check/shasum` checks undefined `SHA256SUM` at `Makefile:246-247`, while recipes use `SHA_SUM`. The check currently runs `command -v` with an empty name and still succeeds.
+- [x] **Fix the checksum tool variable mismatch.** `check/shasum` now checks `SHA_SUM`, matching the ISO checksum recipes. A regression verifies that the check expands `SHA_SUM` rather than the old `SHA256SUM` name.
 - [ ] **Check every external tool used by recipes.** `boot/image` uses `du`, `tail`, `cut`, and `bc`, but `check/fat` does not check them. Add checks for the actual command set or remove avoidable dependencies.
 - [ ] **Fix macOS `du` compatibility or document a hard prerequisite.** `Makefile:377` requires GNU long options. Stock BSD `du` cannot run this recipe; use portable size calculation or explicitly select GNU `du`.
 - [ ] **Require a suitable GNU Make version explicitly.** The grouped target at `Makefile:341` needs GNU Make 4.3+, while macOS system Make 3.81 can parse the file but misinterpret it. Add an early version check with guidance to use `gmake`.

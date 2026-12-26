@@ -256,7 +256,7 @@ check/gpg_verifier: ## Check that the GPG verifier is installed
 	@$(call check_command,GPG_VERIFY)
 
 check/shasum: ## Check that the sum checker is installed. It is used to verify files integrity
-	@$(call check_command,SHA256SUM)
+	@$(call check_command,SHA_SUM)
 
 check/openssl: ## Check that openssl is installed. It is used to generate certificates
 	@$(call check_command,OPENSSL)

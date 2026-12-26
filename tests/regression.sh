@@ -82,6 +82,14 @@ grep -F 'Missing dependency' "$sandbox/output" > /dev/null || fail 'check/fat is
 grep -F 'custom-installer-missing-fat-tool' "$sandbox/output" > /dev/null || fail 'check/fat checks the configured FAT tool'
 pass 'check/fat runs despite a same-named file'
 
+new_sandbox shasum-variable
+shasum_output=$("$make_command" -C "$sandbox" --no-print-directory --dry-run check/shasum SHA_SUM=custom-sha-sum SHA256SUM=legacy-sha-sum 2>&1)
+printf '%s\n' "$shasum_output" | grep -F 'command -v custom-sha-sum' > /dev/null || fail 'check/shasum uses SHA_SUM'
+if printf '%s\n' "$shasum_output" | grep -F 'command -v legacy-sha-sum' > /dev/null; then
+	fail 'check/shasum still uses SHA256SUM'
+fi
+pass 'check/shasum uses SHA_SUM instead of SHA256SUM'
+
 new_sandbox rendering
 "$make_command" -C "$sandbox" --no-print-directory evaluate Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'valid templates render'
 grep -F "rootpw --iscrypted '$password_hash'" "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'command-line hash renders literally'
