@@ -8,8 +8,9 @@
  # - openssl
  # - xorriso
  #
- # Customizable parameters can be set via environment variables or the command line
- # Other variables can be overridden via the the command line
+ # Artifact configuration belongs in values.mk, which overrides environment values.
+ # Do not override artifact configuration on the command line: Make cannot track it.
+ # Without values.mk, downloads and inspection accept environment/command-line values.
  #
  # For help about how to use this makefile:
  # make help

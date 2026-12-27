@@ -2,3 +2,5 @@ extracted/
 generated/
 values.sh
 values.mk
+*~
+#*#
