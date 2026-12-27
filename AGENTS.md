@@ -76,9 +76,9 @@ Defaults and computed values are in `Makefile:30-166`. Important inputs include:
 
 Artifact-generating targets require an ignored `values.mk`, included near the start of the Makefile and used as a normal prerequisite of local outputs. Editing it invalidates affected artifacts through its timestamp. Downloads, help, summaries, cleaning, and tests remain usable without it and accept environment/command-line values.
 
-Use Make assignments such as `UserName := admin`. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in SHA-512 crypt hashes.
+Use Make assignments such as `UserName := admin`. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in yescrypt hashes.
 
-`Password` and `RootPassword` are required SHA-512 crypt hashes for `evaluate` and `iso`, with no insecure defaults. `help`, `summary`, `download`, and `certificates` remain usable without those credentials, although artifact targets require `values.mk`. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, `values.sh`, or `values.mk`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
+`Password` and `RootPassword` are required default-parameter yescrypt hashes for `evaluate` and `iso`, with no insecure defaults. The validator requires `j9T` parameters, a 22-86 character salt, and a 43-character checksum. Generate hashes with `podman run -ti --rm quay.io/coreos/mkpasswd --method=yescrypt` as documented in the README; OpenSSL and LibreSSL `passwd` do not support yescrypt. `help`, `summary`, `download`, and `certificates` remain usable without those credentials, although artifact targets require `values.mk`. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, `values.sh`, or `values.mk`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
 For artifact builds, `values.mk` is authoritative and intentionally takes precedence over environment variables. **Do not use command-line overrides for artifact configuration values**: they take precedence over `values.mk`, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented and is therefore a documented usage restriction.
 
@@ -120,7 +120,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### High priority
 
-- [x] **Replace the predictable default root/user credential.** Removed the fixed `admin`/`sugar` default. `evaluate` and `iso` now validate both required SHA-512 crypt hashes before rendering or downloading; command-line hashes render literally.
+- [x] **Replace the predictable default root/user credential.** Removed the fixed `admin`/`sugar` default. `evaluate` and `iso` now validate both required default-parameter yescrypt hashes before rendering or downloading; command-line hashes render literally. Legacy SHA-256 and SHA-512 crypt hashes are rejected, following current libxcrypt recommendations. Anaconda acceptance of the rendered hashes still requires an end-to-end installation test.
 - [x] **Ensure the selected ISO is actually verified.** The download rule now finds the exact ISO entry in Fedora's signed BSD-style CHECKSUM, compares its SHA-256 with the downloaded file, rejects missing/duplicate/malformed entries, and removes invalid downloads.
 - [x] **Stop template pipelines from hiding failures on macOS.** Rendering now uses temporary files and explicit `&&` chains, propagates `envsubst`/`sed` failures, cleans temporary files, and preserves prior valid outputs.
 

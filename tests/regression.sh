@@ -31,7 +31,12 @@ write_values() {
 		"$escaped_hash" "$escaped_hash" "$username" "$default_entry" > "$directory/values.mk"
 }
 
-password_hash=$(openssl passwd -6 -salt TestSalt secret)
+# Public Openwall yescrypt-go vector for the test password "test5":
+# https://github.com/openwall/yescrypt-go/blob/main/yescrypt_test.go
+password_hash='$y$j9T$fqIAg4Vpv9o1MKgWMnyax.$BxkUx27fLJlPOfyIfNEBPzjrDQ95LXKgN5OJii3GL7.'
+# OpenSSL vectors for the test password "secret", used only to prove rejection.
+legacy_sha512_hash='$6$TestSalt$1nFtwZMeJwDtsp01uefYPopNylCetg3oLAH6Thp90Fj.RoQqmJHL/HLLqujIS1pKFTOBBMr2r9LoWCgc2K.211'
+legacy_sha256_hash='$5$TestSalt$OU/thw8FIoRg7aYqJ4j9NpFAL9rtaGzcG0iVYzKi274'
 if command -v sha256sum > /dev/null 2>&1; then
 	sha_sum='sha256sum'
 else
@@ -48,8 +53,25 @@ if "$make_command" -C "$project_dir" --no-print-directory check/credentials Pass
 fi
 pass 'plaintext credentials are rejected'
 
-"$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'command-line SHA-512 hashes are accepted'
-pass 'command-line SHA-512 hashes are accepted'
+"$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'command-line yescrypt hashes are accepted'
+pass 'command-line yescrypt hashes are accepted'
+
+for legacy_hash in "$legacy_sha256_hash" "$legacy_sha512_hash"; do
+	if "$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$legacy_hash" RootPassword="$legacy_hash" > /dev/null 2>&1; then
+		fail 'legacy crypt hashes are rejected'
+	fi
+done
+pass 'legacy SHA-256 and SHA-512 hashes are rejected'
+
+nondefault_parameters_hash=$(printf '%s' "$password_hash" | sed 's/j9T/j8T/')
+short_salt_hash=$(printf '%s' "$password_hash" | sed 's/fqIAg4Vpv9o1MKgWMnyax\./TestSalt/')
+short_checksum_hash=$(printf '%s' "$password_hash" | sed 's/.$//')
+for invalid_hash in "$nondefault_parameters_hash" "$short_salt_hash" "$short_checksum_hash"; do
+	if "$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$invalid_hash" RootPassword="$invalid_hash" > /dev/null 2>&1; then
+		fail 'invalid yescrypt hashes are rejected'
+	fi
+done
+pass 'invalid yescrypt parameters, salts, and checksums are rejected'
 
 new_sandbox summary-credentials
 summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary Password= RootPassword= 2>&1)
@@ -73,7 +95,7 @@ new_sandbox iso-guard
 if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then
 	fail 'ISO build requires credentials before downloading'
 fi
-grep -F 'Password and RootPassword must be SHA-512 crypt hashes' "$sandbox/output" > /dev/null || fail 'ISO guard fails for missing credentials'
+grep -F 'Password and RootPassword must be default-parameter yescrypt hashes' "$sandbox/output" > /dev/null || fail 'ISO guard fails for missing credentials'
 if find "$sandbox" -type f -name '*.iso' | grep . > /dev/null; then
 	fail 'ISO guard does not create downloads'
 fi

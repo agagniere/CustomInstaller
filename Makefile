@@ -298,11 +298,12 @@ check/shards: ## Check that every referenced Kickstart shard exists
 	} END { exit failed }' $(KickstartTemplates)
 
 # Read hashes from the shell environment, not Make expansion, so dollar signs
-# survive. Split $6$salt$hash into four fields and validate salt/hash lengths.
+# survive. Split $y$j9T$salt$hash into five fields. Require the default cost
+# parameters, a 128+ bit salt, and the standard 43-character checksum.
 check/credentials: ## Check that both installation password hashes are provided
 	@for hash in "$$Password" "$$RootPassword"; do \
-		 printf '%s' "$$hash" | awk -F'\\$$' 'NF == 4 && $$2 == "6" && length($$3) >= 1 && length($$3) <= 16 && length($$4) == 86 && $$3 !~ /[^A-Za-z0-9.\/]/ && $$4 !~ /[^A-Za-z0-9.\/]/ { ok = 1 } END { exit !ok }' || { \
-			$(ECHO) "$(PP_error)Password and RootPassword must be SHA-512 crypt hashes generated with openssl passwd -6.$(EOC)"; \
+		 printf '%s' "$$hash" | awk -F'\\$$' 'NF == 5 && $$2 == "y" && $$3 == "j9T" && length($$4) >= 22 && length($$4) <= 86 && length($$5) == 43 && $$4 !~ /[^A-Za-z0-9.\/]/ && $$5 !~ /[^A-Za-z0-9.\/]/ { ok = 1 } END { exit !ok }' || { \
+			$(ECHO) "$(PP_error)Password and RootPassword must be default-parameter yescrypt hashes; see README.md for the official Podman mkpasswd command.$(EOC)"; \
 			exit 1; \
 		}; \
 	done

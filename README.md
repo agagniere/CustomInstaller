@@ -52,10 +52,10 @@ Architecture := x86_64
 # Downloader := wget
 
 # Used to create the initial user of the OS.
-# Both SHA-512 crypt hashes are required for evaluate and iso.
+# Both default-parameter yescrypt hashes are required for evaluate and iso.
 UserName := mname
-Password := $$6$$SomeRandomSalt$$replace-with-the-rest-of-the-hash
-RootPassword := $$6$$SomeRandomSalt$$replace-with-the-rest-of-the-hash
+Password := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
+RootPassword := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 
 # Used to sign the bootloader (except WorldRegion that is used with City to specify the timezone)
 FullName := My NAME
@@ -77,13 +77,22 @@ NtpPool := 3.fedora.pool.ntp.org
 # DefaultEntry := desktop
 ```
 
-Generate password hashes with `openssl passwd -6`, then write them to `values.mk`. Every literal dollar sign in a Make assignment must be doubled (`$$`). Build with `make iso`, or `gmake iso` on macOS with GNU Make 4.3 or newer; system Make 3.81 cannot run the grouped certificate recipe correctly.
+Generate separate password and root-password hashes with Fedora's official `mkpasswd` image. On macOS, start the Podman machine if it is not already running:
+
+```bash
+podman machine start
+podman run -ti --rm quay.io/coreos/mkpasswd --method=yescrypt
+```
+
+Write the generated hashes to `values.mk`. The validator requires the default `j9T` parameters, a 22-86 character salt, and a 43-character checksum: `$y$j9T$<salt>$<checksum>`. Every literal dollar sign in a Make assignment must be doubled (`$$`).
+
+Build with `make iso`, or `gmake iso` on macOS with GNU Make 4.3 or newer; system Make 3.81 cannot run the grouped certificate recipe correctly.
 
 Editing `values.mk` and rerunning Make rebuilds affected artifacts; no cleaning or re-sourcing is needed. The file intentionally takes precedence over environment variables, so change artifact configuration there.
 
 **Do not override artifact configuration values on the Make command line** (for example, `make iso UserName=other`). Command-line assignments take precedence over `values.mk`, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented. When `values.mk` is absent, environment/command-line configuration remains available for downloads and inspection targets such as `download`, `help`, and `summary`, not for artifact builds.
 
-`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid SHA-512 crypt hashes. Downloads and certificate generation do not require them. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
+`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid default-parameter yescrypt hashes. Downloads and certificate generation do not require them. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
 When changing templates or static files, use the narrowest appropriate clean target and rebuild. `make clean/evaluated` removes rendered Kickstarts, `make clean/grub` removes generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, and `make clean/iso` removes both unsigned and signed ISO images. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
 
