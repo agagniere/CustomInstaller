@@ -169,6 +169,21 @@ grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || 
 "$make_command" -C "$sandbox" --no-print-directory --dry-run download > /dev/null || fail 'download does not require values.mk'
 pass 'artifact builds require values.mk but downloads do not'
 
+new_sandbox direct-missing-configuration
+if "$make_command" -C "$sandbox" --no-print-directory generated/certificates/MOK.pem > "$sandbox/output" 2>&1; then
+	fail 'direct certificate target requires values.mk'
+fi
+grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'direct certificate guard is actionable'
+for name in MOK.pem MOK.der MOK.priv; do
+	[ ! -e "$sandbox/generated/certificates/$name" ] || fail "direct certificate guard creates $name"
+done
+if "$make_command" -C "$sandbox" --no-print-directory generated/kickstart/common.cfg Password="$password_hash" RootPassword="$password_hash" > "$sandbox/output" 2>&1; then
+	fail 'direct Kickstart target requires values.mk'
+fi
+grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'direct Kickstart guard is actionable'
+[ ! -e "$sandbox/generated/kickstart/common.cfg" ] || fail 'direct Kickstart guard creates common.cfg'
+pass 'direct artifact targets require values.mk'
+
 new_sandbox invalid-shard
 write_values "$sandbox" admin shutdown
 printf '%%shard does_not_exist\n' >> "$sandbox/kickstart/entry_minimal.cfg"
@@ -265,6 +280,14 @@ done
 EOF
 chmod +x "$fake_xorriso"
 
+fake_echo="$temporary_root/fake-echo"
+cat > "$fake_echo" <<'EOF'
+#!/bin/sh
+sleep 1
+printf '%s\n' "$*"
+EOF
+chmod +x "$fake_echo"
+
 new_extraction_sandbox() {
 	new_sandbox "$1"
 	mkdir -p "$sandbox/downloads"
@@ -278,17 +301,25 @@ new_extraction_sandbox() {
 	: > "$sandbox/xorriso.log"
 }
 
-run_extract() {
+run_extract_target() {
+	extract_target=$1
+	omit_name=$2
+	failure_mode=$3
+	shift 3
 	FAKE_XORRISO_LOG="$sandbox/xorriso.log" \
-	FAKE_XORRISO_OMIT="${1:-}" \
-	FAKE_XORRISO_FAIL="${2:-0}" \
-	"$make_command" -C "$sandbox" --no-print-directory extract \
+	FAKE_XORRISO_OMIT="$omit_name" \
+	FAKE_XORRISO_FAIL="$failure_mode" \
+	"$make_command" -C "$sandbox" --no-print-directory "$@" "$extract_target" \
 		OfficialIso="$sandbox/official.iso" \
 		OfficialChecksum="$sandbox/official.checksum" \
 		FedoraKey="$sandbox/fedora.gpg" \
 		DownloadsFolder="$sandbox/downloads" \
 		Downloader=true GPG_VERIFY=true SHA_SUM="$sha_sum" \
 		XORRISO="$fake_xorriso"
+}
+
+run_extract() {
+	run_extract_target extract "${1:-}" "${2:-0}"
 }
 
 new_extraction_sandbox extraction-success
@@ -305,6 +336,27 @@ run_extract > "$sandbox/output-second" 2>&1 || fail 'unchanged extraction comple
 call_count=$(wc -l < "$sandbox/xorriso.log" | tr -d '[:space:]')
 [ "$call_count" -eq 1 ] || fail 'unchanged extraction does not rerun xorriso'
 pass 'unchanged extraction is a no-op'
+
+new_extraction_sandbox extraction-direct-missing-configuration
+rm -f "$sandbox/values.mk"
+if run_extract_target extracted/BOOTX64.EFI '' 0 > "$sandbox/output" 2>&1; then
+	fail 'direct extraction requires values.mk'
+fi
+grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'direct extraction guard is actionable'
+[ ! -s "$sandbox/xorriso.log" ] || fail 'direct extraction guard invokes xorriso'
+for name in BOOTX64.EFI grubx64.efi mmx64.efi; do
+	[ ! -e "$sandbox/extracted/$name" ] || fail "direct extraction guard creates $name"
+done
+pass 'direct extraction requires values.mk before xorriso'
+
+new_extraction_sandbox extraction-parallel-missing-configuration
+rm -f "$sandbox/values.mk"
+if run_extract_target extract '' 0 -j2 ECHO="$fake_echo" > "$sandbox/output" 2>&1; then
+	fail 'parallel extraction requires values.mk'
+fi
+grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'parallel extraction guard is actionable'
+[ ! -s "$sandbox/xorriso.log" ] || fail 'parallel extraction guard invokes xorriso'
+pass 'parallel extraction stops before xorriso without values.mk'
 
 new_extraction_sandbox extraction-command-failure
 if run_extract '' 1 > "$sandbox/output" 2>&1; then

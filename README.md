@@ -36,7 +36,7 @@ Downloadable status as of Fedora 45 :
 
 ## Generating an ISO
 
-Artifact-generating targets require a local `values.mk` file. It is gitignored and included by the Makefile, so editing it automatically rebuilds affected outputs. Downloads, help, summaries, cleaning, and tests do not require it.
+Artifact-generating targets, including direct output targets, require a local `values.mk` file. It is gitignored and included by the Makefile, so editing it automatically rebuilds affected outputs. `download` is the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests also remain usable without it.
 
 ```make
 # Latest Fedora release
