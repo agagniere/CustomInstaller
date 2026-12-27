@@ -321,9 +321,13 @@ check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/
 
 download: $(OfficialIso) ## Download the official ISO (and check its integrity)
 
-certificates: check/configuration $(MachineOwnerPEM) $(MachineOwnerDER) $(MachineOwnerKey) ## Generate a private public key pair used to sign the bootloader
+# Finish validation before recursive artifact builds so a failed guard cannot
+# race downloads or artifact recipes during a parallel make.
+certificates: check/configuration ## Generate a private public key pair used to sign the bootloader
+	@$(MAKE) --no-print-directory $(MachineOwnerPEM) $(MachineOwnerDER) $(MachineOwnerKey)
 
-extract: check/configuration $(ExtractedBootloaders) ## Extract bootloaders from the official ISO
+extract: check/configuration ## Extract bootloaders from the official ISO
+	@$(MAKE) --no-print-directory $(ExtractedBootloaders)
 
 # Validate before the sub-make so missing credentials stop all artifact work.
 evaluate: check/configuration check/credentials check/shards ## Evaluate kickstart scripts templates with the current values.
@@ -332,7 +336,8 @@ evaluate: check/configuration check/credentials check/shards ## Evaluate kicksta
 grub/config: check/configuration check/grub-default ## Generate GRUB configuration: Create an entry for each kickstart script starting with 'entry_'.
 	@$(MAKE) --no-print-directory $(GrubConfig)
 
-boot/image: check/configuration $(EfiBoot) ## Generate an image used to boot in EFI mode
+boot/image: check/configuration ## Generate an image used to boot in EFI mode
+	@$(MAKE) --no-print-directory $(EfiBoot)
 
 .PHONY: download certificates extract evaluate grub/config boot/image
 
@@ -410,7 +415,9 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 # Because of course Fedora can only generate the checksum AFTER generating the ISO
 # Using the upstream time would ALWAYS want to re-download the ISO as its dependency would be newer
 
-$(MachineOwnerKey) $(MachineOwnerDER) &: $(LocalConfiguration) | $$(@D) check/openssl
+# Repeat the guard order-only for direct artifact invocations. Normal
+# LocalConfiguration prerequisites handle timestamp invalidation.
+$(MachineOwnerKey) $(MachineOwnerDER) &: $(LocalConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
 		-subj '/C=$(CountryCode)/L=$(City)/CN=$(FullName)/emailAddress=$(EmailAddress)' \
 		-addext 'subjectKeyIdentifier=hash' \
@@ -420,12 +427,12 @@ $(MachineOwnerKey) $(MachineOwnerDER) &: $(LocalConfiguration) | $$(@D) check/op
 		-addext "nsComment=OpenSSL Generated Certificate" \
 		-outform DER -keyout $(MachineOwnerKey) -out $(MachineOwnerDER)
 
-$(MachineOwnerPEM): $(MachineOwnerDER) $(LocalConfiguration) | $$(@D) check/openssl
+$(MachineOwnerPEM): $(MachineOwnerDER) $(LocalConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) x509 -in $(MachineOwnerDER) -inform DER -outform PEM -out $@
 
 # Extract as a set so a failed or partial extraction cannot leave a new
 # mixture of bootloaders. Verify every output before installing it.
-$(ExtractedBootloaders) &: $(OfficialIso) $(LocalConfiguration) | $$(@D) check/xorriso
+$(ExtractedBootloaders) &: $(OfficialIso) $(LocalConfiguration) | check/configuration $$(@D) check/xorriso
 	@set -e; \
 	temporary="$(ExtractedFolder)/.extract.tmp"; \
 	trap '$(RM) -r "$$temporary"' EXIT HUP INT TERM; \
@@ -448,7 +455,7 @@ $(ExtractedBootloaders) &: $(OfficialIso) $(LocalConfiguration) | $$(@D) check/x
 	$(RM) -r "$$temporary"; \
 	trap - EXIT HUP INT TERM
 
-$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(LocalConfiguration) | $$(@D) check/envsubst check/credentials check/shards
+$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(LocalConfiguration) | check/configuration $$(@D) check/envsubst check/credentials check/shards
 	# Render beside the target and rename only after both commands succeed.
 	# This preserves the previous valid file and propagates failures on all shells.
 	@temporary="$@.tmp"; \
@@ -459,7 +466,7 @@ $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(LocalConfigurat
 	$(RM) "$$temporary" && \
 	trap - EXIT HUP INT TERM
 
-$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg $(LocalConfiguration) | $$(@D) check/grub-default
+$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg $(LocalConfiguration) | check/configuration $$(@D) check/grub-default
 	printf "default=$(DefaultEntry)\n" > $@
 	printf "search --no-floppy --set=root --label '$(IsoLabel)'\n\n" >> $@
 	for entry in $(filter kickstart/entry_%,$(KickstartTemplates)) ; \
@@ -469,10 +476,10 @@ $(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cf
 		printf "menuentry '%s' --class fedora --class gnu --class os --id '%s' {\n\tset gfxpayload=keep\n\tlinuxefi /images/pxeboot/vmlinuz inst.stage2=hd:LABEL=$(IsoLabel) inst.repo=hd:LABEL=$(IsoLabel):/ inst.ks=hd:LABEL=$(IsoLabel):/%s quiet\n\tinitrdefi /images/pxeboot/initrd.img\n}\n\n" "$$title" "$$id" "$$entry" >> $@ ; \
 	done
 
-$(GrubConfig): grub/prefix.cfg $(GrubEntries) grub/suffix.cfg | $$(@D)
+$(GrubConfig): grub/prefix.cfg $(GrubEntries) grub/suffix.cfg | check/configuration $$(@D)
 	cat $^ > $@
 
-$(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(LocalConfiguration) | $$(@D) check/fat
+$(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(LocalConfiguration) | check/configuration $$(@D) check/fat
 	$(RM) $@
 	bytes=$$(du --bytes --total --summarize $(ExtractedBootloaders) $(GrubConfig) | tail -1 | cut -f1) && \
 	kilos=$$(echo "((($$bytes + 1023) / 1024 + 8192 + 1023) / 1024) * 1024" | bc) && \
@@ -480,7 +487,7 @@ $(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(LocalConfiguration) | $$(@D)
 	$(MKDIR_FAT) -i $@ "::/EFI" "::/EFI/BOOT"
 	$(CP_FAT) -i $@ $(ExtractedBootloaders) $(GrubConfig) "::/EFI/BOOT"
 
-$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(LocalConfiguration) | $$(@D) check/xorriso
+$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(LocalConfiguration) | check/configuration $$(@D) check/xorriso
 	$(RM) $@
 	$(XORRISO) \
 		-indev $(OfficialIso) \
