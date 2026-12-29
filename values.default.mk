@@ -13,10 +13,9 @@ FedoraEdition       ?= Workstation
 Architecture        ?= x86_64
 
 # Identity and location. Replace placeholder values in values.mk for real artifacts.
-# FullName and EmailAddress intentionally have no defaults. FullName is required
-# for certificates, Kickstarts, and ISO metadata. EmailAddress is optional and
-# is included in the certificate subject only when set locally.
-UserName            ?= admin
+# FullName, UserName, and EmailAddress intentionally have no defaults. FullName
+# and UserName are required by check/configuration for every artifact build.
+# EmailAddress is optional and is included in the certificate subject only when set.
 WorldRegion         ?= America
 CountryCode         ?= US
 City                ?= New_York

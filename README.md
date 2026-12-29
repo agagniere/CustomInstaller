@@ -36,47 +36,41 @@ Downloadable status as of Fedora 45 :
 
 ## Generating an ISO
 
-Artifact-generating targets, including direct output targets, require an ignored local `values.mk` file. Tracked `values.default.mk` supplies non-secret defaults and identity placeholders; your local file only needs personal values and overrides. The files load default-first, and both timestamps invalidate affected artifacts. `download` is the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests also remain usable without the local file.
+Artifact-generating targets, including direct output targets, require an ignored local `values.mk` file. Tracked `values.default.mk` supplies non-secret defaults; your local file only needs personal values and overrides. The files load default-first, and both timestamps invalidate affected artifacts. `download` is the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests also remain usable without the local file.
 
 ```make
 # values.mk — local values and overrides; defaults are in values.default.mk
 
-FullName := My NAME
-UserName := mname
-EmailAddress := my.name@example.com
-
-Password := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
+# Mandatory fields
+FullName     := My NAME
+UserName     := mname
+Password     := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 RootPassword := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 
-# Location values for the certificate subject and default timezone.
-WorldRegion := America
-CountryCode := US
-City := New_York
+# Optional
+EmailAddress := my.name@example.com
+WorldRegion  := America
+CountryCode  := US
+City         := New_York
 
-# Optional overrides of values.default.mk
+# Optional overrides of values.default.mk, e.g.:
 # FedoraEdition := KDE
-# Architecture := aarch64
-# Languages := en_US.utf8
-# KeyboardLayouts := us,'cz (qwerty)'
-# NtpPool := 3.fedora.pool.ntp.org
-# TimeZone := America/Toronto
-# DefaultEntry := desktop
+# Architecture  := aarch64
 ```
 
 See `values.default.mk` for all defaults and additional commented examples.
 
-`FullName` has no default and is required for `certificates`, `evaluate`, and `iso`. `EmailAddress` is optional; it is included in the certificate subject only when set.
+`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress` is optional; it is included in the certificate subject only when set.
 
-Generate separate password and root-password hashes with Fedora's official `mkpasswd` image. On macOS, start the Podman machine if it is not already running:
+Generate separate password and root-password hashes with Fedora's official `mkpasswd` image:
 
-```bash
-podman machine start
+```shell
 podman run -ti --rm quay.io/coreos/mkpasswd --method=yescrypt
 ```
 
 Write the generated hashes to `values.mk`. The validator requires the default `j9T` parameters, a 22-86 character salt, and a 43-character checksum: `$y$j9T$<salt>$<checksum>`. Every literal dollar sign in a Make assignment must be doubled (`$$`).
 
-Build with `make iso`, or `gmake iso` on macOS with GNU Make 4.3 or newer; system Make 3.81 cannot run the grouped certificate recipe correctly.
+Build with `make iso` (or `gmake iso` on macOS) with GNU Make 4.3 or newer
 
 Editing either configuration file and rerunning Make rebuilds affected artifacts; no cleaning or re-sourcing is needed. `values.mk` intentionally takes precedence over `values.default.mk` and environment variables, so change artifact configuration there rather than in the environment.
 
@@ -144,8 +138,7 @@ Validation:
   test                  Run regression tests for credentials, downloads, and template rendering
 
 Check for requirements:
-  check/configuration   Check that local artifact configuration is present
-  check/fullname        Check that FullName is provided for identity-dependent artifacts
+  check/configuration   Check local artifact configuration and identity values
   check/downloader      Check that the choosen downloader is installed
   check/gpg_verifier    Check that the GPG verifier is installed
   check/shasum          Check that the sum checker is installed. It is used to verify files integrity

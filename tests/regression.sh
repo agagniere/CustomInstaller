@@ -97,7 +97,7 @@ fi
 pass 'summary hides provided credentials without marking them missing'
 
 new_sandbox iso-guard
-: > "$sandbox/values.mk"
+printf 'FullName := Test User\nUserName := admin\n' > "$sandbox/values.mk"
 if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then
 	fail 'ISO build requires credentials before downloading'
 fi
@@ -258,6 +258,11 @@ if "$make_command" -C "$sandbox" --no-print-directory generated/kickstart/common
 fi
 grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'direct Kickstart FullName error is actionable'
 [ ! -e "$sandbox/generated/kickstart/common.cfg" ] || fail 'direct Kickstart without FullName creates common.cfg'
+if "$make_command" -C "$sandbox" --no-print-directory grub/config > "$sandbox/output" 2>&1; then
+	fail 'grub/config requires FullName'
+fi
+grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'grub/config FullName error is actionable'
+[ ! -e "$sandbox/generated/grub/entries.cfg" ] || fail 'grub/config without FullName creates entries.cfg'
 : > "$sandbox/openssl.log"
 if run_openssl_target certificates > "$sandbox/output" 2>&1; then
 	fail 'certificates requires FullName'
@@ -276,6 +281,27 @@ fi
 grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'iso FullName error is actionable'
 [ ! -e "$sandbox/generated/Fedora_45-1.4_x86_64.iso" ] || fail 'iso without FullName creates an ISO'
 pass 'FullName is required for public and direct identity artifacts'
+
+new_sandbox missing-username
+write_values "$sandbox" admin shutdown
+sed '/^UserName :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+if "$make_command" -C "$sandbox" --no-print-directory evaluate > "$sandbox/output" 2>&1; then
+	fail 'evaluate requires UserName'
+fi
+grep -F 'UserName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'evaluate UserName error is actionable'
+[ ! -e "$sandbox/generated/kickstart/common.cfg" ] || fail 'evaluate without UserName creates common.cfg'
+if "$make_command" -C "$sandbox" --no-print-directory grub/config > "$sandbox/output" 2>&1; then
+	fail 'grub/config requires UserName'
+fi
+grep -F 'UserName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'grub/config UserName error is actionable'
+[ ! -e "$sandbox/generated/grub/entries.cfg" ] || fail 'grub/config without UserName creates entries.cfg'
+if "$make_command" -C "$sandbox" --no-print-directory generated/grub/entries.cfg > "$sandbox/output" 2>&1; then
+	fail 'direct GRUB target requires UserName'
+fi
+grep -F 'UserName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'direct GRUB UserName error is actionable'
+[ ! -e "$sandbox/generated/grub/entries.cfg" ] || fail 'direct GRUB target without UserName creates entries.cfg'
+pass 'configuration requires UserName for public and direct artifacts'
 
 new_sandbox certificate-email
 write_values "$sandbox" admin shutdown
