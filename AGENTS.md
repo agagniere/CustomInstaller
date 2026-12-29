@@ -33,7 +33,7 @@ make iso                       # Build generated/Fedora_<version>_<arch>.iso
 make test                      # Run credential, checksum, and rendering regressions
 ```
 
-Individual dependency checks are `check/configuration`, `check/fullname`, `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, `check/credentials`, and `check/fat`.
+Individual dependency checks are `check/configuration`, `check/downloader`, `check/gpg_verifier`, `check/shasum`, `check/openssl`, `check/xorriso`, `check/envsubst`, `check/credentials`, and `check/fat`.
 
 Cleanup targets have deliberately different scopes:
 
@@ -78,9 +78,9 @@ Artifact-generating targets require an ignored `values.mk`. Tracked `values.defa
 
 Use `:=` assignments such as `UserName := admin` in `values.mk` so they override `values.default.mk`; the default file uses `?=` to preserve environment/command-line overrides for download and inspection. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in yescrypt hashes.
 
-`FullName` has no default and is required for `certificates`, `evaluate`, and `iso`, including direct identity-dependent output rules. `EmailAddress` is optional; the certificate subject includes it only when set.
+`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`, including direct output targets and targets that do not consume identity values themselves. `EmailAddress` is optional; the certificate subject includes it only when set.
 
-`Password` and `RootPassword` are required default-parameter yescrypt hashes for `evaluate` and `iso`, with no insecure defaults. The validator requires `j9T` parameters, a 22-86 character salt, and a 43-character checksum. Generate hashes with `podman run -ti --rm quay.io/coreos/mkpasswd --method=yescrypt` as documented in the README; OpenSSL and LibreSSL `passwd` do not support yescrypt. `help`, `summary`, and `download` remain usable without those credentials. `certificates` requires `FullName` but not password hashes, and all artifact targets require `values.mk`. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, `values.sh`, or `values.mk`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
+`Password` and `RootPassword` are required default-parameter yescrypt hashes for `evaluate` and `iso`, with no insecure defaults. The validator requires `j9T` parameters, a 22-86 character salt, and a 43-character checksum. Generate hashes with `podman run -ti --rm quay.io/coreos/mkpasswd --method=yescrypt` as documented in the README; OpenSSL and LibreSSL `passwd` do not support yescrypt. `help`, `summary`, and `download` remain usable without those credentials. `certificates` also does not require password hashes; all artifact targets require `values.mk`, `FullName`, and `UserName`. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, `values.sh`, or `values.mk`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
 For artifact builds, `values.mk` is authoritative and intentionally takes precedence over `values.default.mk` and environment variables. **Do not use command-line overrides for artifact configuration values**: they take precedence over both configuration files, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented and is therefore a documented usage restriction.
 
@@ -128,7 +128,7 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### Build correctness
 
-- [x] **Remove identity placeholder defaults.** `FullName` and `EmailAddress` no longer have defaults. `check/fullname` guards public and direct identity-dependent artifact recipes, and the certificate subject omits an unset email address. Regressions cover missing FullName and certificates with and without email.
+- [x] **Remove identity placeholder defaults and centralize validation.** `FullName`, `UserName`, and `EmailAddress` no longer have defaults. `check/configuration` requires the local file and nonempty FullName and UserName for every public and direct artifact recipe, including GRUB targets. The certificate subject omits an unset email address. Regressions cover missing identity values and certificates with and without email.
 - [x] **Invalidate outputs when configuration values change.** Artifact builds require local `values.mk` and tracked `values.default.mk`, with both timestamps as prerequisites of local outputs. Verified: unchanged files are no-ops, local edits rebuild Kickstarts and GRUB, and default-file edits rebuild Kickstarts. Download targets use the defaults without requiring local `values.mk`. The local file intentionally overrides defaults and environment values; command-line configuration overrides must not be used for artifact builds because Make cannot track them, and this limitation is documented rather than prevented.
 - [x] **Enforce configuration before every artifact recipe.** Public artifact targets finish `check/configuration` before recursive builds, and concrete artifact rules also declare it order-only. Download rules remain the exception because configuration changes select different ISO and checksum filenames. Regressions cover direct targets and a deterministic parallel extraction race; both fail on the pre-fix Makefile.
 - [x] **Isolate regressions from local configuration.** Credential checks run in sandboxes, inherited configuration variables are cleared, and download tests use an empty sandbox Downloads directory. The full suite passes with a real local `values.mk` present.
