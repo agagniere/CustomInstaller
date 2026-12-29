@@ -2,7 +2,7 @@
 
 ## Project overview
 
-This repository builds a customized Fedora installation ISO from an official Fedora ISO. It is a Make-driven image pipeline, not an application with source packages or a conventional test suite. The main implementation is `Makefile`; `kickstart/` contains Anaconda Kickstart templates and `grub/` contains the static portions of the generated boot menu.
+This repository builds a customized Fedora installation ISO from an official Fedora ISO. It is a Make-driven image pipeline, not an application with source packages or a conventional test suite. The main implementation is `Makefile`; `values.default.mk` contains tracked non-secret defaults, while ignored `values.mk` holds local personal overrides. `kickstart/` contains Anaconda Kickstart templates and `grub/` contains the static portions of the generated boot menu.
 
 The ISO dependency chain:
 
@@ -68,23 +68,23 @@ Important observed behavior:
 
 ## Configuration
 
-Defaults and computed values are in `Makefile:30-166`. Important inputs include:
+Non-secret defaults are in `values.default.mk`; computed values and build logic are in `Makefile`. Important inputs include:
 
 - `FedoraVersion`, `FedoraEdition` (`Workstation`, `KDE`, or `Server`), and `Architecture` (`x86_64`, `aarch64`, `ppc64le`, or `s390x`).
 - `FullName`, `UserName`, `Password`, `RootPassword`, `EmailAddress`, `WorldRegion`, `CountryCode`, `City`, and optional `TimeZone`.
 - `Languages`, `KeyboardLayouts`, `NtpPool`, and `DefaultEntry`.
 
-Artifact-generating targets require an ignored `values.mk`, included near the start of the Makefile and used as a normal prerequisite of local outputs. Public targets finish `check/configuration` before recursive builds, and concrete artifact rules also declare an order-only guard. Editing the file invalidates affected artifacts through its timestamp. Download rules are the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests remain usable without the file and accept environment/command-line values.
+Artifact-generating targets require an ignored `values.mk`. Tracked `values.default.mk` loads first and the local file second; `ArtifactConfiguration` makes both normal timestamp prerequisites of local outputs. Public targets finish `check/configuration` before recursive builds, and concrete artifact rules also declare an order-only guard. Editing either file invalidates affected artifacts. Download rules are the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests remain usable without the local file and accept environment/command-line values.
 
-Use Make assignments such as `UserName := admin`. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in yescrypt hashes.
+Use `:=` assignments such as `UserName := admin` in `values.mk` so they override `values.default.mk`; the default file uses `?=` to preserve environment/command-line overrides for download and inspection. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in yescrypt hashes.
 
 `Password` and `RootPassword` are required default-parameter yescrypt hashes for `evaluate` and `iso`, with no insecure defaults. The validator requires `j9T` parameters, a 22-86 character salt, and a 43-character checksum. Generate hashes with `podman run -ti --rm quay.io/coreos/mkpasswd --method=yescrypt` as documented in the README; OpenSSL and LibreSSL `passwd` do not support yescrypt. `help`, `summary`, `download`, and `certificates` remain usable without those credentials, although artifact targets require `values.mk`. Command-line hashes are captured as simple variables so Make does not expand their dollar signs. Do not commit real hashes, private keys, `values.sh`, or `values.mk`. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
-For artifact builds, `values.mk` is authoritative and intentionally takes precedence over environment variables. **Do not use command-line overrides for artifact configuration values**: they take precedence over `values.mk`, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented and is therefore a documented usage restriction.
+For artifact builds, `values.mk` is authoritative and intentionally takes precedence over `values.default.mk` and environment variables. **Do not use command-line overrides for artifact configuration values**: they take precedence over both configuration files, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented and is therefore a documented usage restriction.
 
-Only variables listed in `ExportedVariables` (`Makefile:64-65`) are substituted by `envsubst`. Add a variable to that list before using `${Variable}` in a kickstart template. Other Make variables, including `DefaultEntry`, `EmailAddress`, and country/city values, are not template-substitution variables unless explicitly added.
+Only variables listed in `ExportedVariables` (`Makefile:58`) are substituted by `envsubst`. Add a variable to that list before using `${Variable}` in a kickstart template. Other Make variables, including `DefaultEntry`, `EmailAddress`, and country/city values, are not template-substitution variables unless explicitly added.
 
-Release/edition/architecture changes alter filenames, URLs, bootloader names, and output labels. For artifact builds, the `values.mk` timestamp is a prerequisite of Kickstarts, GRUB configuration, certificates, extraction, EFI images, and ISOs. Editing it and rerunning the target rebuilds affected outputs without manual cleaning. When changing templates or static files rather than `values.mk`, use the narrowest appropriate `clean/*` target. `make --always-make <target>` can force a narrow local rebuild, but it also forces prerequisites, including downloads and certificate generation, so prefer targeted cleaning.
+Release/edition/architecture changes alter filenames, URLs, bootloader names, and output labels. For artifact builds, the `values.default.mk` and `values.mk` timestamps are prerequisites of Kickstarts, GRUB configuration, certificates, extraction, EFI images, and ISOs. Editing either file and rerunning the target rebuilds affected outputs without manual cleaning. When changing templates or static files rather than either configuration file, use the narrowest appropriate `clean/*` target. `make --always-make <target>` can force a narrow local rebuild, but it also forces prerequisites, including downloads and certificate generation, so prefer targeted cleaning.
 
 ## Kickstart template conventions
 
@@ -112,7 +112,7 @@ To add an installer, create an `entry_*.cfg`, compose the required shards, run `
 
 `Notes.md` records that the module-signing-only key-usage OID `1.3.6.1.4.1.2312.16.1.2` causes firmware/shim/GRUB to ignore a key for boot-image validation. The current OpenSSL recipe instead uses `extendedKeyUsage=codeSigning`. Treat certificate extensions, Secure Boot enrollment, and bootloader signing as a separate workflow requiring hardware validation; a successful ISO build alone does not establish Secure Boot compatibility.
 
-Never commit `generated/certificates/MOK.priv`, real password hashes, or local `values.sh`/`values.mk`. The branch `.gitignore` excludes `generated/`, `extracted/`, `values.sh`, and `values.mk`.
+Never commit `generated/certificates/MOK.priv`, real password hashes, or local `values.sh`/`values.mk`. Tracked `values.default.mk` must remain limited to non-secret defaults and placeholders. The branch `.gitignore` excludes `generated/`, `extracted/`, `values.sh`, and `values.mk`.
 
 ## TODO: confirmed issues and future work
 
@@ -126,8 +126,9 @@ Reviewed against the current Makefile and isolated reproductions. Items are orde
 
 ### Build correctness
 
-- [x] **Invalidate outputs when configuration values change.** This experiment adds a required `values.mk` for artifact builds and makes its timestamp a prerequisite of local outputs. Verified: unchanged files are no-ops and edits rebuild Kickstarts and GRUB. Download targets do not require `values.mk`. The file intentionally overrides environment values; command-line configuration overrides must not be used for artifact builds because Make cannot track them, and this limitation is documented rather than prevented.
+- [x] **Invalidate outputs when configuration values change.** Artifact builds require local `values.mk` and tracked `values.default.mk`, with both timestamps as prerequisites of local outputs. Verified: unchanged files are no-ops, local edits rebuild Kickstarts and GRUB, and default-file edits rebuild Kickstarts. Download targets use the defaults without requiring local `values.mk`. The local file intentionally overrides defaults and environment values; command-line configuration overrides must not be used for artifact builds because Make cannot track them, and this limitation is documented rather than prevented.
 - [x] **Enforce configuration before every artifact recipe.** Public artifact targets finish `check/configuration` before recursive builds, and concrete artifact rules also declare it order-only. Download rules remain the exception because configuration changes select different ISO and checksum filenames. Regressions cover direct targets and a deterministic parallel extraction race; both fail on the pre-fix Makefile.
+- [x] **Isolate regressions from local configuration.** Credential checks run in sandboxes, inherited configuration variables are cleared, and download tests use an empty sandbox Downloads directory. The full suite passes with a real local `values.mk` present.
 - [ ] **Remove stale outputs when templates are deleted or renamed.** The wildcard-computed target list no longer includes deleted sources, so old files remain in `generated/kickstart/`; a deleted `entry_minimal.cfg` also left its GRUB menu item behind. Reconcile generated directories with current sources before mapping them into the ISO.
 - [x] **Validate shard references and `DefaultEntry`.** `check/shards` reports missing references with file, line, and expected path before rendering. `check/grub-default` validates installer and fixed suffix IDs before public GRUB/ISO generation and direct entries rebuilds; invalid values preserve previous outputs. Regressions cover missing shards, unknown defaults, valid installer/fixed IDs, and output preservation.
 - [x] **Complete and correct phony declarations.** `raw_help` and `check/fat` are now declared phony. Regressions create same-named files and verify that both recipes still run.

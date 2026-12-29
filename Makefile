@@ -8,9 +8,9 @@
  # - openssl
  # - xorriso
  #
- # Artifact configuration belongs in values.mk, which overrides environment values.
+ # Defaults live in values.default.mk; personal overrides belong in ignored values.mk.
  # Do not override artifact configuration on the command line: Make cannot track it.
- # Without values.mk, downloads and inspection accept environment/command-line values.
+ # Downloads and inspection accept environment/command-line values without values.mk.
  #
  # For help about how to use this makefile:
  # make help
@@ -29,42 +29,29 @@
 ##
 
 # ---------- Customizable parameters ----------
-# Local artifact builds use a timestamped configuration file. Downloads and
-# inspection targets remain configurable through environment/command-line values.
+# Tracked defaults load first and ignored local overrides load second. Artifact
+# outputs depend on both timestamps; downloads and inspection need no local file.
+include values.default.mk
 -include values.mk
-LocalConfiguration := $(wildcard values.mk)
+DefaultConfiguration  := values.default.mk
+LocalConfiguration    := $(wildcard values.mk)
+ArtifactConfiguration := $(DefaultConfiguration) $(LocalConfiguration)
 
 # wget | curl
 ifeq "$(origin Downloader)" 'undefined'
 	Downloader      := $(shell command -v wget > /dev/null && echo wget || echo curl)
 endif
 
-FedoraVersion       ?= 45-1.4
-
-# Workstation | KDE | Server
-FedoraEdition       ?= Workstation
-
-# x86_64 | aarch64 | ppc64le | s390x
-Architecture        ?= x86_64
-
-FullName            ?= Your NAME
-UserName            ?= admin
-# Crypt hashes contain dollar signs. Capture command-line values as simple
-# variables before Make can expand them; environment values need no rewriting.
+# Command-line artifact overrides are discouraged, but direct validation and
+# legacy invocations still accept them. Preserve crypt hash dollar signs by
+# capturing command-line values as simple variables; environment values need
+# no rewriting.
 ifeq "$(origin Password)" 'command line'
 	override Password := $(value Password)
 endif
 ifeq "$(origin RootPassword)" 'command line'
 	override RootPassword := $(value RootPassword)
 endif
-EmailAddress        ?= your.name@example.com
-WorldRegion         ?= America
-CountryCode         ?= US
-City                ?= New_York
-Languages           ?= en_US.utf8
-KeyboardLayouts     ?= us
-NtpPool             ?= 2.fedora.pool.ntp.org
-DefaultEntry        ?= shutdown
 ifeq "$(origin TimeZone)" 'undefined'
 	TimeZone        := $(WorldRegion)/$(City)
 endif
@@ -416,8 +403,8 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 # Using the upstream time would ALWAYS want to re-download the ISO as its dependency would be newer
 
 # Repeat the guard order-only for direct artifact invocations. Normal
-# LocalConfiguration prerequisites handle timestamp invalidation.
-$(MachineOwnerKey) $(MachineOwnerDER) &: $(LocalConfiguration) | check/configuration $$(@D) check/openssl
+# ArtifactConfiguration prerequisites handle default and local timestamp changes.
+$(MachineOwnerKey) $(MachineOwnerDER) &: $(ArtifactConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
 		-subj '/C=$(CountryCode)/L=$(City)/CN=$(FullName)/emailAddress=$(EmailAddress)' \
 		-addext 'subjectKeyIdentifier=hash' \
@@ -427,12 +414,12 @@ $(MachineOwnerKey) $(MachineOwnerDER) &: $(LocalConfiguration) | check/configura
 		-addext "nsComment=OpenSSL Generated Certificate" \
 		-outform DER -keyout $(MachineOwnerKey) -out $(MachineOwnerDER)
 
-$(MachineOwnerPEM): $(MachineOwnerDER) $(LocalConfiguration) | check/configuration $$(@D) check/openssl
+$(MachineOwnerPEM): $(MachineOwnerDER) $(ArtifactConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) x509 -in $(MachineOwnerDER) -inform DER -outform PEM -out $@
 
 # Extract as a set so a failed or partial extraction cannot leave a new
 # mixture of bootloaders. Verify every output before installing it.
-$(ExtractedBootloaders) &: $(OfficialIso) $(LocalConfiguration) | check/configuration $$(@D) check/xorriso
+$(ExtractedBootloaders) &: $(OfficialIso) $(ArtifactConfiguration) | check/configuration $$(@D) check/xorriso
 	@set -e; \
 	temporary="$(ExtractedFolder)/.extract.tmp"; \
 	trap '$(RM) -r "$$temporary"' EXIT HUP INT TERM; \
@@ -455,7 +442,7 @@ $(ExtractedBootloaders) &: $(OfficialIso) $(LocalConfiguration) | check/configur
 	$(RM) -r "$$temporary"; \
 	trap - EXIT HUP INT TERM
 
-$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(LocalConfiguration) | check/configuration $$(@D) check/envsubst check/credentials check/shards
+$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(ArtifactConfiguration) | check/configuration $$(@D) check/envsubst check/credentials check/shards
 	# Render beside the target and rename only after both commands succeed.
 	# This preserves the previous valid file and propagates failures on all shells.
 	@temporary="$@.tmp"; \
@@ -466,7 +453,7 @@ $(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(LocalConfigurat
 	$(RM) "$$temporary" && \
 	trap - EXIT HUP INT TERM
 
-$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg $(LocalConfiguration) | check/configuration $$(@D) check/grub-default
+$(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cfg $(ArtifactConfiguration) | check/configuration $$(@D) check/grub-default
 	printf "default=$(DefaultEntry)\n" > $@
 	printf "search --no-floppy --set=root --label '$(IsoLabel)'\n\n" >> $@
 	for entry in $(filter kickstart/entry_%,$(KickstartTemplates)) ; \
@@ -479,7 +466,7 @@ $(GrubEntries): $(filter kickstart/entry_%,$(KickstartTemplates)) grub/suffix.cf
 $(GrubConfig): grub/prefix.cfg $(GrubEntries) grub/suffix.cfg | check/configuration $$(@D)
 	cat $^ > $@
 
-$(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(LocalConfiguration) | check/configuration $$(@D) check/fat
+$(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(ArtifactConfiguration) | check/configuration $$(@D) check/fat
 	$(RM) $@
 	bytes=$$(du --bytes --total --summarize $(ExtractedBootloaders) $(GrubConfig) | tail -1 | cut -f1) && \
 	kilos=$$(echo "((($$bytes + 1023) / 1024 + 8192 + 1023) / 1024) * 1024" | bc) && \
@@ -487,7 +474,7 @@ $(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(LocalConfiguration) | check/
 	$(MKDIR_FAT) -i $@ "::/EFI" "::/EFI/BOOT"
 	$(CP_FAT) -i $@ $(ExtractedBootloaders) $(GrubConfig) "::/EFI/BOOT"
 
-$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(LocalConfiguration) | check/configuration $$(@D) check/xorriso
+$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(ArtifactConfiguration) | check/configuration $$(@D) check/xorriso
 	$(RM) $@
 	$(XORRISO) \
 		-indev $(OfficialIso) \

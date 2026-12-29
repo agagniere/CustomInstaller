@@ -3,6 +3,11 @@ set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 make_command=${MAKE:-make}
+# A top-level make can export the developer's local configuration. Start hermetic.
+unset FedoraVersion FedoraEdition Architecture FullName UserName Password RootPassword \
+	EmailAddress WorldRegion CountryCode City Languages KeyboardLayouts NtpPool \
+	DefaultEntry TimeZone Downloader FedoraMethod
+MAKEFLAGS=
 temporary_root=$(mktemp -d "${TMPDIR:-/tmp}/custom-installer-tests.XXXXXX")
 trap 'rm -rf "$temporary_root"' EXIT HUP INT TERM
 
@@ -18,7 +23,7 @@ pass() {
 new_sandbox() {
 	sandbox="$temporary_root/$1"
 	mkdir -p "$sandbox"
-	cp "$project_dir/Makefile" "$sandbox/Makefile"
+	cp "$project_dir/Makefile" "$project_dir/values.default.mk" "$sandbox/"
 	cp -R "$project_dir/kickstart" "$project_dir/grub" "$sandbox/"
 }
 
@@ -43,21 +48,22 @@ else
 	sha_sum='shasum --algorithm 256'
 fi
 
-if "$make_command" -C "$project_dir" --no-print-directory check/credentials > /dev/null 2>&1; then
+new_sandbox credentials
+if "$make_command" -C "$sandbox" --no-print-directory check/credentials > /dev/null 2>&1; then
 	fail 'missing credentials are rejected'
 fi
 pass 'missing credentials are rejected'
 
-if "$make_command" -C "$project_dir" --no-print-directory check/credentials Password=plaintext RootPassword=plaintext > /dev/null 2>&1; then
+if "$make_command" -C "$sandbox" --no-print-directory check/credentials Password=plaintext RootPassword=plaintext > /dev/null 2>&1; then
 	fail 'plaintext credentials are rejected'
 fi
 pass 'plaintext credentials are rejected'
 
-"$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'command-line yescrypt hashes are accepted'
+"$make_command" -C "$sandbox" --no-print-directory check/credentials Password="$password_hash" RootPassword="$password_hash" > /dev/null || fail 'command-line yescrypt hashes are accepted'
 pass 'command-line yescrypt hashes are accepted'
 
 for legacy_hash in "$legacy_sha256_hash" "$legacy_sha512_hash"; do
-	if "$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$legacy_hash" RootPassword="$legacy_hash" > /dev/null 2>&1; then
+	if "$make_command" -C "$sandbox" --no-print-directory check/credentials Password="$legacy_hash" RootPassword="$legacy_hash" > /dev/null 2>&1; then
 		fail 'legacy crypt hashes are rejected'
 	fi
 done
@@ -67,7 +73,7 @@ nondefault_parameters_hash=$(printf '%s' "$password_hash" | sed 's/j9T/j8T/')
 short_salt_hash=$(printf '%s' "$password_hash" | sed 's/fqIAg4Vpv9o1MKgWMnyax\./TestSalt/')
 short_checksum_hash=$(printf '%s' "$password_hash" | sed 's/.$//')
 for invalid_hash in "$nondefault_parameters_hash" "$short_salt_hash" "$short_checksum_hash"; do
-	if "$make_command" -C "$project_dir" --no-print-directory check/credentials Password="$invalid_hash" RootPassword="$invalid_hash" > /dev/null 2>&1; then
+	if "$make_command" -C "$sandbox" --no-print-directory check/credentials Password="$invalid_hash" RootPassword="$invalid_hash" > /dev/null 2>&1; then
 		fail 'invalid yescrypt hashes are rejected'
 	fi
 done
@@ -161,12 +167,27 @@ grep -F -- '--name second ' "$common_config" > /dev/null || fail 'values.mk edit
 grep -F 'default=desktop' "$entries_config" > /dev/null || fail 'values.mk edit rebuilds GRUB'
 pass 'values.mk timestamps invalidate changed artifacts only'
 
+new_sandbox default-configuration
+write_values "$sandbox" admin shutdown
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'initial values.default.mk build'
+common_config="$sandbox/generated/kickstart/common.cfg"
+grep -F 'timesource --ntp-pool 2.fedora.pool.ntp.org' "$common_config" > /dev/null || fail 'values.default.mk supplies defaults'
+sleep 1
+printf '\nNtpPool := 1.fedora.pool.ntp.org\n' >> "$sandbox/values.default.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'edited values.default.mk build'
+grep -F 'timesource --ntp-pool 1.fedora.pool.ntp.org' "$common_config" > /dev/null || fail 'values.default.mk edit rebuilds Kickstarts'
+pass 'values.default.mk supplies defaults and timestamps invalidate artifacts'
+
 new_sandbox missing-configuration
 if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then
 	fail 'artifact build requires values.mk'
 fi
 grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'missing values.mk error is actionable'
-"$make_command" -C "$sandbox" --no-print-directory --dry-run download > /dev/null || fail 'download does not require values.mk'
+mkdir -p "$sandbox/downloads"
+download_output=$("$make_command" -C "$sandbox" --no-print-directory --dry-run download DownloadsFolder="$sandbox/downloads") || fail 'download does not require values.mk'
+printf '%s\n' "$download_output" | grep -F 'Fedora-Workstation-Live-45-1.4.x86_64.iso' > /dev/null || fail 'download uses values.default.mk without values.mk'
+environment_download_output=$(FedoraVersion=44-1.0 "$make_command" -C "$sandbox" --no-print-directory --dry-run download DownloadsFolder="$sandbox/downloads") || fail 'download accepts environment overrides without values.mk'
+printf '%s\n' "$environment_download_output" | grep -F 'Fedora-Workstation-Live-44-1.0.x86_64.iso' > /dev/null || fail 'environment overrides values.default.mk for download'
 pass 'artifact builds require values.mk but downloads do not'
 
 new_sandbox direct-missing-configuration
@@ -384,7 +405,7 @@ done
 
 checksum_sandbox="$temporary_root/checksums"
 mkdir -p "$checksum_sandbox/downloads"
-cp "$project_dir/Makefile" "$checksum_sandbox/Makefile"
+cp "$project_dir/Makefile" "$project_dir/values.default.mk" "$checksum_sandbox/"
 iso_name='Fedora-Workstation-Live-45-1.4.x86_64.iso'
 checksum_name='Fedora-Workstation-45-1.4-x86_64-CHECKSUM'
 iso_path="$checksum_sandbox/downloads/$iso_name"
