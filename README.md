@@ -40,6 +40,7 @@ Artifact-generating targets, including direct output targets, require an ignored
 
 ```make
 # values.mk — local values and overrides; defaults are in values.default.mk
+
 FullName := My NAME
 UserName := mname
 EmailAddress := my.name@example.com
@@ -47,7 +48,7 @@ EmailAddress := my.name@example.com
 Password := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 RootPassword := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 
-# Replace the identity placeholders for certificates and the installed user.
+# Location values for the certificate subject and default timezone.
 WorldRegion := America
 CountryCode := US
 City := New_York
@@ -64,6 +65,8 @@ City := New_York
 
 See `values.default.mk` for all defaults and additional commented examples.
 
+`FullName` has no default and is required for `certificates`, `evaluate`, and `iso`. `EmailAddress` is optional; it is included in the certificate subject only when set.
+
 Generate separate password and root-password hashes with Fedora's official `mkpasswd` image. On macOS, start the Podman machine if it is not already running:
 
 ```bash
@@ -79,7 +82,7 @@ Editing either configuration file and rerunning Make rebuilds affected artifacts
 
 **Do not override artifact configuration values on the Make command line** (for example, `make iso UserName=other`). Command-line assignments take precedence over `values.mk`, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented. When `values.mk` is absent, environment/command-line configuration remains available for downloads and inspection targets such as `download`, `help`, and `summary`, not for artifact builds.
 
-`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid default-parameter yescrypt hashes. Downloads and certificate generation do not require them. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
+`Password` and `RootPassword` have no defaults. `evaluate` and `iso` fail before rendering or downloading unless both are valid default-parameter yescrypt hashes. Downloads and certificate generation do not require password hashes. `make summary` displays `[hidden]` for provided credentials and `[missing]` for absent ones.
 
 When changing templates or static files, use the narrowest appropriate clean target and rebuild. `make clean/evaluated` removes rendered Kickstarts, `make clean/grub` removes generated GRUB configuration files, `make clean/efi` removes only `generated/efiboot.img`, and `make clean/iso` removes both unsigned and signed ISO images. `make clean` removes all of `generated/`, including certificates; `make clean/all` also removes downloaded files from your Downloads directory.
 
@@ -141,6 +144,8 @@ Validation:
   test                  Run regression tests for credentials, downloads, and template rendering
 
 Check for requirements:
+  check/configuration   Check that local artifact configuration is present
+  check/fullname        Check that FullName is provided for identity-dependent artifacts
   check/downloader      Check that the choosen downloader is installed
   check/gpg_verifier    Check that the GPG verifier is installed
   check/shasum          Check that the sum checker is installed. It is used to verify files integrity
