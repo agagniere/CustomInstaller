@@ -12,13 +12,11 @@ FedoraEdition       ?= Workstation
 # x86_64 | aarch64 | ppc64le | s390x
 Architecture        ?= x86_64
 
-# Identity and location placeholders, preserved for compatibility.
-# FullName and UserName configure the installed user. The other fields configure
-# the certificate subject; WorldRegion and City also determine the default timezone.
-# Replace these placeholders in values.mk for real artifact builds.
-FullName            ?= Your NAME
+# Identity and location. Replace placeholder values in values.mk for real artifacts.
+# FullName and EmailAddress intentionally have no defaults. FullName is required
+# for certificates, Kickstarts, and ISO metadata. EmailAddress is optional and
+# is included in the certificate subject only when set locally.
 UserName            ?= admin
-EmailAddress        ?= your.name@example.com
 WorldRegion         ?= America
 CountryCode         ?= US
 City                ?= New_York

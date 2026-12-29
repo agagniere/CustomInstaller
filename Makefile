@@ -248,6 +248,12 @@ check/configuration: ## Check that local artifact configuration is present
 		exit 1; \
 	fi
 
+check/fullname: ## Check that FullName is provided for identity-dependent artifacts
+	@if [ -z "$$FullName" ]; then \
+		$(ECHO) "$(PP_error)FullName must be set in values.mk for certificates, Kickstarts, and ISO metadata.$(EOC)"; \
+		exit 1; \
+	fi
+
 check/downloader: ## Check that the choosen downloader is installed
 	@$(call check_command,Downloader)
 
@@ -300,9 +306,9 @@ check/fat: ## Check that FAT manipulation tools are installed
 	@$(call check_command,MKDIR_FAT)
 	@$(call check_command,CP_FAT)
 
-check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/grub-default check/shards check/credentials check/fat ## Check that all requirements are installed
+check/all: check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/fullname check/grub-default check/shards check/credentials check/fat ## Check that all requirements are installed
 
-.PHONY: check/all check/configuration check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat
+.PHONY: check/all check/configuration check/fullname check/grub-default check/shards check/downloader check/gpg_verifier check/shasum check/openssl check/xorriso check/envsubst check/credentials check/fat
 
 ##@ Individual steps
 
@@ -310,14 +316,14 @@ download: $(OfficialIso) ## Download the official ISO (and check its integrity)
 
 # Finish validation before recursive artifact builds so a failed guard cannot
 # race downloads or artifact recipes during a parallel make.
-certificates: check/configuration ## Generate a private public key pair used to sign the bootloader
+certificates: check/configuration check/fullname ## Generate a private public key pair used to sign the bootloader
 	@$(MAKE) --no-print-directory $(MachineOwnerPEM) $(MachineOwnerDER) $(MachineOwnerKey)
 
 extract: check/configuration ## Extract bootloaders from the official ISO
 	@$(MAKE) --no-print-directory $(ExtractedBootloaders)
 
 # Validate before the sub-make so missing credentials stop all artifact work.
-evaluate: check/configuration check/credentials check/shards ## Evaluate kickstart scripts templates with the current values.
+evaluate: check/configuration check/credentials check/shards check/fullname ## Evaluate kickstart scripts templates with the current values.
 	@$(MAKE) --no-print-directory $(KickstartScripts)
 
 grub/config: check/configuration check/grub-default ## Generate GRUB configuration: Create an entry for each kickstart script starting with 'entry_'.
@@ -331,7 +337,7 @@ boot/image: check/configuration ## Generate an image used to boot in EFI mode
 ##@ ISO Generation
 
 # A prerequisite alone is insufficient: Make could download the ISO first.
-iso: check/configuration check/credentials check/shards check/grub-default ## Generate a bootable ISO image
+iso: check/configuration check/credentials check/shards check/grub-default check/fullname ## Generate a bootable ISO image
 	@$(MAKE) --no-print-directory $(IsoImage)
 
 .PHONY: iso
@@ -404,9 +410,9 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 
 # Repeat the guard order-only for direct artifact invocations. Normal
 # ArtifactConfiguration prerequisites handle default and local timestamp changes.
-$(MachineOwnerKey) $(MachineOwnerDER) &: $(ArtifactConfiguration) | check/configuration $$(@D) check/openssl
+$(MachineOwnerKey) $(MachineOwnerDER) &: $(ArtifactConfiguration) | check/configuration check/fullname $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
-		-subj '/C=$(CountryCode)/L=$(City)/CN=$(FullName)/emailAddress=$(EmailAddress)' \
+		-subj '/C=$(CountryCode)/L=$(City)/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))' \
 		-addext 'subjectKeyIdentifier=hash' \
 		-addext 'authorityKeyIdentifier=keyid:always,issuer' \
 		-addext "basicConstraints=critical,CA:FALSE" \
@@ -442,7 +448,7 @@ $(ExtractedBootloaders) &: $(OfficialIso) $(ArtifactConfiguration) | check/confi
 	$(RM) -r "$$temporary"; \
 	trap - EXIT HUP INT TERM
 
-$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(ArtifactConfiguration) | check/configuration $$(@D) check/envsubst check/credentials check/shards
+$(KickstartScripts): $(KickstartFolder)/%.cfg: kickstart/%.cfg $(ArtifactConfiguration) | check/configuration check/fullname $$(@D) check/envsubst check/credentials check/shards
 	# Render beside the target and rename only after both commands succeed.
 	# This preserves the previous valid file and propagates failures on all shells.
 	@temporary="$@.tmp"; \
@@ -474,7 +480,7 @@ $(EfiBoot): $(ExtractedBootloaders) $(GrubConfig) $(ArtifactConfiguration) | che
 	$(MKDIR_FAT) -i $@ "::/EFI" "::/EFI/BOOT"
 	$(CP_FAT) -i $@ $(ExtractedBootloaders) $(GrubConfig) "::/EFI/BOOT"
 
-$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(ArtifactConfiguration) | check/configuration $$(@D) check/xorriso
+$(IsoImage): $(OfficialIso) $(GrubConfig) $(EfiBoot) $(KickstartScripts) $(ArtifactConfiguration) | check/configuration check/fullname $$(@D) check/xorriso
 	$(RM) $@
 	$(XORRISO) \
 		-indev $(OfficialIso) \

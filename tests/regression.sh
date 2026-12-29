@@ -32,7 +32,7 @@ write_values() {
 	username=$2
 	default_entry=$3
 	escaped_hash=$(printf '%s' "$password_hash" | sed 's/\$/$$/g')
-	printf 'Password := %s\nRootPassword := %s\nUserName := %s\nDefaultEntry := %s\n' \
+	printf 'Password := %s\nRootPassword := %s\nFullName := Test User\nUserName := %s\nDefaultEntry := %s\n' \
 		"$escaped_hash" "$escaped_hash" "$username" "$default_entry" > "$directory/values.mk"
 }
 
@@ -204,6 +204,96 @@ fi
 grep -F 'Create values.mk for artifact builds' "$sandbox/output" > /dev/null || fail 'direct Kickstart guard is actionable'
 [ ! -e "$sandbox/generated/kickstart/common.cfg" ] || fail 'direct Kickstart guard creates common.cfg'
 pass 'direct artifact targets require values.mk'
+
+fake_openssl="$temporary_root/fake-openssl"
+cat > "$fake_openssl" <<'EOF'
+#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$FAKE_OPENSSL_LOG"
+keyout=
+out=
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		-keyout)
+			keyout=$2
+			shift 2
+			;;
+		-out)
+			out=$2
+			shift 2
+			;;
+		*)
+			shift
+			;;
+	esac
+done
+if [ -n "$keyout" ]; then
+	printf 'test key\n' > "$keyout"
+fi
+if [ -n "$out" ]; then
+	printf 'test certificate\n' > "$out"
+fi
+EOF
+chmod +x "$fake_openssl"
+
+run_openssl_target() {
+	openssl_target=$1
+	shift
+	FAKE_OPENSSL_LOG="$sandbox/openssl.log" \
+	"$make_command" -C "$sandbox" --no-print-directory "$@" "$openssl_target" \
+		OPENSSL="$fake_openssl"
+}
+
+new_sandbox missing-fullname
+write_values "$sandbox" admin shutdown
+sed '/^FullName :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+if "$make_command" -C "$sandbox" --no-print-directory evaluate > "$sandbox/output" 2>&1; then
+	fail 'evaluate requires FullName'
+fi
+grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'evaluate FullName error is actionable'
+[ ! -e "$sandbox/generated/kickstart/common.cfg" ] || fail 'evaluate without FullName creates common.cfg'
+if "$make_command" -C "$sandbox" --no-print-directory generated/kickstart/common.cfg > "$sandbox/output" 2>&1; then
+	fail 'direct Kickstart target requires FullName'
+fi
+grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'direct Kickstart FullName error is actionable'
+[ ! -e "$sandbox/generated/kickstart/common.cfg" ] || fail 'direct Kickstart without FullName creates common.cfg'
+: > "$sandbox/openssl.log"
+if run_openssl_target certificates > "$sandbox/output" 2>&1; then
+	fail 'certificates requires FullName'
+fi
+grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'certificates FullName error is actionable'
+[ ! -s "$sandbox/openssl.log" ] || fail 'certificates without FullName invokes OpenSSL'
+if run_openssl_target generated/certificates/MOK.der > "$sandbox/output" 2>&1; then
+	fail 'direct certificate target requires FullName'
+fi
+grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'direct certificate FullName error is actionable'
+[ ! -s "$sandbox/openssl.log" ] || fail 'direct certificate without FullName invokes OpenSSL'
+mkdir -p "$sandbox/downloads"
+if "$make_command" -C "$sandbox" --no-print-directory iso DownloadsFolder="$sandbox/downloads" Downloader=true GPG_VERIFY=true > "$sandbox/output" 2>&1; then
+	fail 'iso requires FullName'
+fi
+grep -F 'FullName must be set in values.mk' "$sandbox/output" > /dev/null || fail 'iso FullName error is actionable'
+[ ! -e "$sandbox/generated/Fedora_45-1.4_x86_64.iso" ] || fail 'iso without FullName creates an ISO'
+pass 'FullName is required for public and direct identity artifacts'
+
+new_sandbox certificate-email
+write_values "$sandbox" admin shutdown
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output" 2>&1 || fail 'certificate without email completes'
+for name in MOK.pem MOK.der MOK.priv; do
+	[ -s "$sandbox/generated/certificates/$name" ] || fail "certificate without email creates $name"
+done
+grep -F -- '-subj /C=US/L=New_York/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject includes FullName'
+if grep -F 'emailAddress' "$sandbox/openssl.log" > /dev/null; then
+	fail 'certificate subject includes an unset email address'
+fi
+sleep 1
+printf '\nEmailAddress := test@example.com\n' >> "$sandbox/values.mk"
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output-second" 2>&1 || fail 'certificate with email completes'
+grep -F '/emailAddress=test@example.com' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject includes a provided email address'
+pass 'certificate email is optional and included when provided'
 
 new_sandbox invalid-shard
 write_values "$sandbox" admin shutdown
