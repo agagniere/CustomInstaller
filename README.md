@@ -36,46 +36,33 @@ Downloadable status as of Fedora 45 :
 
 ## Generating an ISO
 
-Artifact-generating targets, including direct output targets, require a local `values.mk` file. It is gitignored and included by the Makefile, so editing it automatically rebuilds affected outputs. `download` is the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests also remain usable without it.
+Artifact-generating targets, including direct output targets, require an ignored local `values.mk` file. Tracked `values.default.mk` supplies non-secret defaults and identity placeholders; your local file only needs personal values and overrides. The files load default-first, and both timestamps invalidate affected artifacts. `download` is the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests also remain usable without the local file.
 
 ```make
-# Latest Fedora release
-FedoraVersion := 45-1.4
-
-# Workstation | KDE | Server
-FedoraEdition := Workstation
-
-# x86_64 | aarch64 | ppc64le | s390x
-Architecture := x86_64
-
-# wget | curl (defaults to the first available)
-# Downloader := wget
-
-# Used to create the initial user of the OS.
-# Both default-parameter yescrypt hashes are required for evaluate and iso.
+# values.mk — local values and overrides; defaults are in values.default.mk
+FullName := My NAME
 UserName := mname
+EmailAddress := my.name@example.com
+
 Password := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 RootPassword := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 
-# Used to sign the bootloader (except WorldRegion that is used with City to specify the timezone)
-FullName := My NAME
-EmailAddress := my.name@example.com
+# Replace the identity placeholders for certificates and the installed user.
 WorldRegion := America
 CountryCode := US
 City := New_York
 
-# Used during installation and on the target system
-KeyboardLayouts := us,'cz (qwerty)'
-Languages := en_US
-# Languages := --addsupport=en_GB en_US.utf8
-NtpPool := 3.fedora.pool.ntp.org
-
-# Optional timezone override
+# Optional overrides of values.default.mk
+# FedoraEdition := KDE
+# Architecture := aarch64
+# Languages := en_US.utf8
+# KeyboardLayouts := us,'cz (qwerty)'
+# NtpPool := 3.fedora.pool.ntp.org
 # TimeZone := America/Toronto
-
-# Optional default GRUB entry
 # DefaultEntry := desktop
 ```
+
+See `values.default.mk` for all defaults and additional commented examples.
 
 Generate separate password and root-password hashes with Fedora's official `mkpasswd` image. On macOS, start the Podman machine if it is not already running:
 
@@ -88,7 +75,7 @@ Write the generated hashes to `values.mk`. The validator requires the default `j
 
 Build with `make iso`, or `gmake iso` on macOS with GNU Make 4.3 or newer; system Make 3.81 cannot run the grouped certificate recipe correctly.
 
-Editing `values.mk` and rerunning Make rebuilds affected artifacts; no cleaning or re-sourcing is needed. The file intentionally takes precedence over environment variables, so change artifact configuration there.
+Editing either configuration file and rerunning Make rebuilds affected artifacts; no cleaning or re-sourcing is needed. `values.mk` intentionally takes precedence over `values.default.mk` and environment variables, so change artifact configuration there rather than in the environment.
 
 **Do not override artifact configuration values on the Make command line** (for example, `make iso UserName=other`). Command-line assignments take precedence over `values.mk`, and Make cannot track those changes, so artifacts can be stale. This cannot be prevented. When `values.mk` is absent, environment/command-line configuration remains available for downloads and inspection targets such as `download`, `help`, and `summary`, not for artifact builds.
 
