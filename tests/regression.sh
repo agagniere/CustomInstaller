@@ -32,7 +32,7 @@ write_values() {
 	username=$2
 	default_entry=$3
 	escaped_hash=$(printf '%s' "$password_hash" | sed 's/\$/$$/g')
-	printf 'Password := %s\nRootPassword := %s\nFullName := Test User\nUserName := %s\nDefaultEntry := %s\nCity := New_York\n' \
+	printf 'Password := %s\nRootPassword := %s\nFullName := Test User\nUserName := %s\nDefaultEntry := %s\nWorldRegion := America\nCity := New_York\n' \
 		"$escaped_hash" "$escaped_hash" "$username" "$default_entry" > "$directory/values.mk"
 }
 
@@ -382,6 +382,26 @@ if grep -F -- '/L=' "$sandbox/openssl.log" > /dev/null; then
 	fail 'certificate subject includes City after it is removed'
 fi
 pass 'City is optional and timezone falls back to UTC'
+
+new_sandbox world-region
+write_values "$sandbox" admin shutdown
+sed '/^WorldRegion :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'WorldRegion UTC fallback build'
+grep -F 'timezone --utc UTC' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'City without WorldRegion does not default to UTC'
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output" 2>&1 || fail 'certificate without WorldRegion completes'
+grep -F -- '-subj /L=New_York/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'WorldRegion changes the certificate subject'
+sleep 1
+printf '\nWorldRegion := America\n' >> "$sandbox/values.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'WorldRegion timezone derivation build'
+grep -F 'timezone --utc America/New_York' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'WorldRegion and City do not derive a timezone'
+sleep 1
+sed -e '/^WorldRegion :=/d' -e '/^City :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'empty location UTC fallback build'
+grep -F 'timezone --utc UTC' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'unset WorldRegion and City do not default to UTC'
+pass 'WorldRegion is optional and timezone falls back to UTC'
 
 new_sandbox invalid-shard
 write_values "$sandbox" admin shutdown

@@ -52,9 +52,9 @@ endif
 ifeq "$(origin RootPassword)" 'command line'
 	override RootPassword := $(value RootPassword)
 endif
-# Without an explicit timezone, derive it from City when available, else use UTC.
+# Without an explicit timezone, derive it when both region and city are set, else UTC.
 ifeq "$(origin TimeZone)" 'undefined'
-	TimeZone        := $(if $(strip $(City)),$(WorldRegion)/$(City),UTC)
+	TimeZone        := $(if $(and $(strip $(WorldRegion)),$(strip $(City))),$(WorldRegion)/$(City),UTC)
 endif
 
 # In templates, only substitute variables listed in ExportedVariables
