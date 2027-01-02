@@ -96,18 +96,30 @@ if printf '%s\n' "$summary_output" | grep -F -e 'dummy-password' -e 'dummy-root-
 fi
 pass 'summary hides provided credentials without marking them missing'
 
+certificate_summary() {
+	"$make_command" -C "$sandbox" --no-print-directory summary PP_command= PP_section= PP_variable= PP_input= EOC= | sed -n '/^certificates$/,/^extract$/p'
+}
+
 new_sandbox summary-certificate
 write_values "$sandbox" admin shutdown
-summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary)
-printf '%s\n' "$summary_output" | grep -F 'subject: /L=New_York/CN=Test User' > /dev/null || fail 'summary omits unset certificate fields'
+certificate_summary_output=$(certificate_summary)
+printf '%s\n' "$certificate_summary_output" | grep -F 'FullName            : Test User' > /dev/null || fail 'summary omits FullName from certificate values'
+printf '%s\n' "$certificate_summary_output" | grep -F 'City                : New_York' > /dev/null || fail 'summary omits City from certificate values'
+if printf '%s\n' "$certificate_summary_output" | grep -F -e 'CountryCode' -e 'EmailAddress' -e 'subject:' > /dev/null; then
+	fail 'summary lists undefined certificate fields or a raw subject'
+fi
 printf '\nCountryCode := US\nEmailAddress := test@example.com\n' >> "$sandbox/values.mk"
-summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary)
-printf '%s\n' "$summary_output" | grep -F 'subject: /C=US/L=New_York/CN=Test User/emailAddress=test@example.com' > /dev/null || fail 'summary includes provided certificate fields'
+certificate_summary_output=$(certificate_summary)
+printf '%s\n' "$certificate_summary_output" | grep -F 'CountryCode         : US' > /dev/null || fail 'summary omits provided CountryCode'
+printf '%s\n' "$certificate_summary_output" | grep -F 'EmailAddress        : test@example.com' > /dev/null || fail 'summary omits provided EmailAddress'
 sed -e '/^CountryCode :=/d' -e '/^City :=/d' -e '/^EmailAddress :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
 mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
-summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary)
-printf '%s\n' "$summary_output" | grep -F 'subject: /CN=Test User' > /dev/null || fail 'summary omits all unset optional certificate fields'
-pass 'summary shows the exact certificate subject'
+certificate_summary_output=$(certificate_summary)
+printf '%s\n' "$certificate_summary_output" | grep -F 'FullName            : Test User' > /dev/null || fail 'summary omits remaining certificate values'
+if printf '%s\n' "$certificate_summary_output" | grep -F -e 'CountryCode' -e 'City' -e 'EmailAddress' > /dev/null; then
+	fail 'summary lists certificate fields after they are removed'
+fi
+pass 'summary lists defined certificate values only'
 
 new_sandbox iso-guard
 printf 'FullName := Test User\nUserName := admin\n' > "$sandbox/values.mk"

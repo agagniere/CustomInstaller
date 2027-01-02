@@ -63,7 +63,7 @@ City         := New_York
 
 See `values.default.mk` for all defaults and additional commented examples.
 
-`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress`, `CountryCode`, `City`, and `WorldRegion` also have no defaults. The certificate subject includes `EmailAddress`, `CountryCode`, and `City` only when set; `WorldRegion` is used only for timezone derivation. An explicit `TimeZone` takes precedence; otherwise `WorldRegion`/`City` is used when both are set, and `UTC` when either is unset.
+`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress`, `CountryCode`, `City`, and `WorldRegion` also have no defaults. The certificate subject includes `EmailAddress`, `CountryCode`, and `City` only when set. Under `certificates`, `make summary` lists `FullName` and each defined optional certificate field. `WorldRegion` is used only for timezone derivation. An explicit `TimeZone` takes precedence; otherwise `WorldRegion`/`City` is used when both are set, and `UTC` when either is unset.
 
 Generate separate password and root-password hashes with Fedora's official `mkpasswd` image:
 
@@ -199,7 +199,10 @@ download
 
 certificates
   will generate certificates for Machine Owner Key verification
-  subject: /C=US/L=New_York/CN=My NAME/emailAddress=my.name@example.com
+  - FullName            : My NAME
+  - CountryCode         : US
+  - City                : New_York
+  - EmailAddress        : my.name@example.com
   to     generated/certificates
   using  openssl
 
