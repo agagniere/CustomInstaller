@@ -47,11 +47,14 @@ UserName     := mname
 Password     := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 RootPassword := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-checksum
 
-# Optional
+# Optional certificate fields, included in the subject only when provided
 EmailAddress := my.name@example.com
-WorldRegion  := America
 CountryCode  := US
+
+# Optional location and timezone inputs
 City         := New_York
+WorldRegion  := America
+# TimeZone     := Europe/Paris
 
 # Optional overrides of values.default.mk, e.g.:
 # FedoraEdition := KDE
@@ -60,7 +63,7 @@ City         := New_York
 
 See `values.default.mk` for all defaults and additional commented examples.
 
-`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress` and `CountryCode` are optional; the certificate subject includes them only when set.
+`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress`, `CountryCode`, `City`, and `WorldRegion` also have no defaults. The certificate subject includes `EmailAddress`, `CountryCode`, and `City` only when set; `WorldRegion` is used only for timezone derivation. An explicit `TimeZone` takes precedence; otherwise `WorldRegion`/`City` is used when both are set, and `UTC` when either is unset.
 
 Generate separate password and root-password hashes with Fedora's official `mkpasswd` image:
 
