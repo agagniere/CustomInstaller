@@ -56,7 +56,7 @@ ifeq "$(origin TimeZone)" 'undefined'
 	TimeZone        := $(WorldRegion)/$(City)
 endif
 
-# In templates, only substitute variables listed here
+# In templates, only substitute variables listed in ExportedVariables
 ExportedVariables   += FullName UserName Password RootPassword TimeZone Languages KeyboardLayouts NtpPool
 # ---------------------------------------------
 
@@ -414,7 +414,7 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 # ArtifactConfiguration prerequisites handle default and local timestamp changes.
 $(MachineOwnerKey) $(MachineOwnerDER) &: $(ArtifactConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
-		-subj '/C=$(CountryCode)/L=$(City)/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))' \
+		-subj '$(if $(CountryCode),/C=$(CountryCode))/L=$(City)/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))' \
 		-addext 'subjectKeyIdentifier=hash' \
 		-addext 'authorityKeyIdentifier=keyid:always,issuer' \
 		-addext "basicConstraints=critical,CA:FALSE" \
