@@ -16,11 +16,11 @@ Architecture        ?= x86_64
 
 # Artifact-only values use := to take precedence over environment values.
 # Identity and location. Replace placeholder values in values.mk for real artifacts.
-# FullName, UserName, and EmailAddress intentionally have no defaults. FullName
-# and UserName are required by check/configuration for every artifact build.
-# EmailAddress is optional and is included in the certificate subject only when set.
+# FullName, UserName, CountryCode, and EmailAddress intentionally have no defaults.
+# FullName and UserName are required by check/configuration for every artifact build.
+# CountryCode and EmailAddress are optional and included in the certificate subject
+# only when set.
 WorldRegion         := America
-CountryCode         := US
 City                := New_York
 
 # Password and RootPassword intentionally have no defaults. Generate separate

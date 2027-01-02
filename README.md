@@ -60,7 +60,7 @@ City         := New_York
 
 See `values.default.mk` for all defaults and additional commented examples.
 
-`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress` is optional; it is included in the certificate subject only when set.
+`FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`. `EmailAddress` and `CountryCode` are optional; the certificate subject includes them only when set.
 
 Generate separate password and root-password hashes with Fedora's official `mkpasswd` image:
 

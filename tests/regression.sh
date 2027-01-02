@@ -318,6 +318,7 @@ pass 'configuration requires UserName for public and direct artifacts'
 
 new_sandbox certificate-email
 write_values "$sandbox" admin shutdown
+printf '\nCountryCode := US\n' >> "$sandbox/values.mk"
 : > "$sandbox/openssl.log"
 run_openssl_target certificates > "$sandbox/output" 2>&1 || fail 'certificate without email completes'
 for name in MOK.pem MOK.der MOK.priv; do
@@ -333,6 +334,21 @@ printf '\nEmailAddress := test@example.com\n' >> "$sandbox/values.mk"
 run_openssl_target certificates > "$sandbox/output-second" 2>&1 || fail 'certificate with email completes'
 grep -F '/emailAddress=test@example.com' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject includes a provided email address'
 pass 'certificate email is optional and included when provided'
+
+new_sandbox certificate-country
+write_values "$sandbox" admin shutdown
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output" 2>&1 || fail 'certificate without country completes'
+grep -F -- '-subj /L=New_York/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject omits an unset country code'
+if grep -F -- '/C=' "$sandbox/openssl.log" > /dev/null; then
+	fail 'certificate subject includes an unset country code'
+fi
+sleep 1
+printf '\nCountryCode := FR\n' >> "$sandbox/values.mk"
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output-second" 2>&1 || fail 'certificate with country completes'
+grep -F -- '-subj /C=FR/L=New_York/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject includes a provided country code'
+pass 'certificate country is optional and included when provided'
 
 new_sandbox invalid-shard
 write_values "$sandbox" admin shutdown
