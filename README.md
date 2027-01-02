@@ -176,6 +176,8 @@ Removing generated files:
 
 ## Sample summary
 
+With the example `values.mk` above:
+
 ```console
 $ make summary
 
@@ -207,10 +209,10 @@ extract
 
 evaluate
   will fill the values:
-  - FullName            : Your NAME
-  - UserName            : admin
-  - Password            : [missing]
-  - RootPassword        : [missing]
+  - FullName            : My NAME
+  - UserName            : mname
+  - Password            : [hidden]
+  - RootPassword        : [hidden]
   - TimeZone            : America/New_York
   - Languages           : en_US.utf8
   - KeyboardLayouts     : us
@@ -222,13 +224,8 @@ evaluate
   - kickstart/entry_desktop.cfg
   - kickstart/entry_devmachine.cfg
   - kickstart/entry_minimal.cfg
-  - kickstart/entry_runner.cfg
-  - kickstart/entry_yocto.cfg
   - kickstart/prompt_hostname.cfg
-  - kickstart/pyenv.cfg
-  - kickstart/runner.cfg
   - kickstart/security.cfg
-  - kickstart/yocto.cfg
   to     generated/kickstart
   using  envsubst
 
@@ -237,8 +234,6 @@ grub/config
   - desktop        : Install a graphical environment with developm
   - devmachine     : Headless development machine
   - minimal        : Manual package selection and partitioning
-  - runner         : YOCTO Gitlab runner
-  - yocto          : Headless machine for YOCTO development
 
 help
   to learn how to use this makefile
