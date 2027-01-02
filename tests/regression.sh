@@ -178,6 +178,19 @@ printf '\nNtpPool := 1.fedora.pool.ntp.org\n' >> "$sandbox/values.default.mk"
 grep -F 'timesource --ntp-pool 1.fedora.pool.ntp.org' "$common_config" > /dev/null || fail 'values.default.mk edit rebuilds Kickstarts'
 pass 'values.default.mk supplies defaults and timestamps invalidate artifacts'
 
+new_sandbox assignment-precedence
+write_values "$sandbox" admin shutdown
+common_config="$sandbox/generated/kickstart/common.cfg"
+NtpPool=environment.invalid "$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'initial assignment precedence build'
+grep -F 'timesource --ntp-pool 2.fedora.pool.ntp.org' "$common_config" > /dev/null || fail 'artifact-only := default does not override environment'
+sleep 1
+printf '\nNtpPool := local.invalid\n' >> "$sandbox/values.mk"
+NtpPool=environment.invalid "$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'local assignment precedence build'
+grep -F 'timesource --ntp-pool local.invalid' "$common_config" > /dev/null || fail 'local := assignment does not override environment and defaults'
+"$make_command" -C "$sandbox" --no-print-directory --always-make evaluate NtpPool=command-line.invalid > /dev/null || fail 'command-line assignment precedence build'
+grep -F 'timesource --ntp-pool command-line.invalid' "$common_config" > /dev/null || fail 'command-line assignment does not override := assignments'
+pass 'assignment operators preserve environment, local, and command-line precedence'
+
 new_sandbox missing-configuration
 if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then
 	fail 'artifact build requires values.mk'

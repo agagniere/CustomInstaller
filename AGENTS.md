@@ -76,7 +76,7 @@ Non-secret defaults are in `values.default.mk`; computed values and build logic 
 
 Artifact-generating targets require an ignored `values.mk`. Tracked `values.default.mk` loads first and the local file second; `ArtifactConfiguration` makes both normal timestamp prerequisites of local outputs. Public targets finish `check/configuration` before recursive builds, and concrete artifact rules also declare an order-only guard. Editing either file invalidates affected artifacts. Download rules are the exception because configuration changes select different ISO and checksum filenames. Help, summaries, cleaning, and tests remain usable without the local file and accept environment/command-line values.
 
-Use `:=` assignments such as `UserName := admin` in `values.mk` so they override `values.default.mk`; the default file uses `?=` to preserve environment/command-line overrides for download and inspection. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in yescrypt hashes.
+Use `:=` assignments such as `UserName := admin` in `values.mk` to override defaults. In `values.default.mk`, download-related values use `?=` to preserve environment overrides, while artifact-only values use `:=` to override them. Command-line assignments override both forms. **Double every literal dollar sign (`$$`) in `values.mk`**, especially in yescrypt hashes.
 
 `FullName` and `UserName` have no defaults and are required for every artifact target through `check/configuration`, including direct output targets and targets that do not consume identity values themselves. `EmailAddress` is optional; the certificate subject includes it only when set.
 
