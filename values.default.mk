@@ -16,12 +16,11 @@ Architecture        ?= x86_64
 
 # Artifact-only values use := to take precedence over environment values.
 # Identity and location. Replace placeholder values in values.mk for real artifacts.
-# FullName, UserName, CountryCode, and EmailAddress intentionally have no defaults.
+# FullName, UserName, CountryCode, EmailAddress, and City have no defaults.
 # FullName and UserName are required by check/configuration for every artifact build.
-# CountryCode and EmailAddress are optional and included in the certificate subject
+# CountryCode, EmailAddress, and City are included in the certificate subject
 # only when set.
 WorldRegion         := America
-City                := New_York
 
 # Password and RootPassword intentionally have no defaults. Generate separate
 # default-parameter yescrypt hashes with the official Podman command in README.md.
@@ -33,7 +32,7 @@ KeyboardLayouts     := us
 # KeyboardLayouts := us,'cz (qwerty)'
 NtpPool             := 2.fedora.pool.ntp.org
 
-# The timezone is computed from WorldRegion/City in Makefile.
+# Without an explicit TimeZone, use WorldRegion/City when City is set, else UTC.
 # Override it in values.mk when needed:
 # TimeZone := America/Toronto
 

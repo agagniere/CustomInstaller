@@ -32,7 +32,7 @@ write_values() {
 	username=$2
 	default_entry=$3
 	escaped_hash=$(printf '%s' "$password_hash" | sed 's/\$/$$/g')
-	printf 'Password := %s\nRootPassword := %s\nFullName := Test User\nUserName := %s\nDefaultEntry := %s\n' \
+	printf 'Password := %s\nRootPassword := %s\nFullName := Test User\nUserName := %s\nDefaultEntry := %s\nCity := New_York\n' \
 		"$escaped_hash" "$escaped_hash" "$username" "$default_entry" > "$directory/values.mk"
 }
 
@@ -349,6 +349,39 @@ printf '\nCountryCode := FR\n' >> "$sandbox/values.mk"
 run_openssl_target certificates > "$sandbox/output-second" 2>&1 || fail 'certificate with country completes'
 grep -F -- '-subj /C=FR/L=New_York/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject includes a provided country code'
 pass 'certificate country is optional and included when provided'
+
+new_sandbox certificate-city
+write_values "$sandbox" admin shutdown
+sed '/^City :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'UTC fallback build'
+grep -F 'timezone --utc UTC' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'unset City and TimeZone do not default to UTC'
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output" 2>&1 || fail 'certificate without City completes'
+grep -F -- '-subj /CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject omits an unset City'
+if grep -F -e '/C=' -e '/L=' "$sandbox/openssl.log" > /dev/null; then
+	fail 'certificate subject includes unset location fields'
+fi
+sleep 1
+printf '\nCity := New_York\n' >> "$sandbox/values.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'City timezone derivation build'
+grep -F 'timezone --utc America/New_York' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'City does not derive WorldRegion/City timezone'
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output-second" 2>&1 || fail 'certificate with City completes'
+grep -F -- '-subj /L=New_York/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject includes a provided City'
+sleep 1
+sed '/^City :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+printf '\nCountryCode := US\nTimeZone := Europe/Paris\n' >> "$sandbox/values.mk"
+"$make_command" -C "$sandbox" --no-print-directory evaluate > /dev/null || fail 'explicit timezone build'
+grep -F 'timezone --utc Europe/Paris' "$sandbox/generated/kickstart/common.cfg" > /dev/null || fail 'explicit TimeZone does not override UTC fallback'
+: > "$sandbox/openssl.log"
+run_openssl_target certificates > "$sandbox/output-third" 2>&1 || fail 'certificate with CountryCode but without City completes'
+grep -F -- '-subj /C=US/CN=Test User' "$sandbox/openssl.log" > /dev/null || fail 'certificate subject with CountryCode omits an unset City'
+if grep -F -- '/L=' "$sandbox/openssl.log" > /dev/null; then
+	fail 'certificate subject includes City after it is removed'
+fi
+pass 'City is optional and timezone falls back to UTC'
 
 new_sandbox invalid-shard
 write_values "$sandbox" admin shutdown
