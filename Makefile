@@ -71,6 +71,9 @@ MAKE_FAT            := mkfs.fat
 MKDIR_FAT           := mmd
 CP_FAT              := mcopy
 
+# Exact subject shared by certificate generation and summary output.
+CertificateSubject := $(if $(CountryCode),/C=$(CountryCode))$(if $(City),/L=$(City))/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))
+
 # Folders
 GeneratedFolder     := generated
 ExtractedFolder     := extracted
@@ -207,6 +210,7 @@ summary: ## Sum up what the makefile will do, given the current configuration
 	@$(ECHO) "  using  $(PP_input)$(Downloader)$(EOC)\n"
 	@$(ECHO) "$(PP_section)$(PP_command)certificates$(EOC)"
 	@$(ECHO) "  will generate certificates for Machine Owner Key verification"
+	@printf '  subject: %s\n' '$(CertificateSubject)'
 	@$(ECHO) "  to     $(PP_input)$(CertificateFolder)$(EOC)"
 	@$(ECHO) "  using  $(PP_input)$(OPENSSL)$(EOC)\n"
 	@$(ECHO) "$(PP_section)$(PP_command)extract$(EOC)"
@@ -415,7 +419,7 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 # ArtifactConfiguration prerequisites handle default and local timestamp changes.
 $(MachineOwnerKey) $(MachineOwnerDER) &: $(ArtifactConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
-		-subj '$(if $(CountryCode),/C=$(CountryCode))$(if $(City),/L=$(City))/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))' \
+		-subj '$(CertificateSubject)' \
 		-addext 'subjectKeyIdentifier=hash' \
 		-addext 'authorityKeyIdentifier=keyid:always,issuer' \
 		-addext "basicConstraints=critical,CA:FALSE" \

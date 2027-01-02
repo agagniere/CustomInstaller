@@ -96,6 +96,19 @@ if printf '%s\n' "$summary_output" | grep -F -e 'dummy-password' -e 'dummy-root-
 fi
 pass 'summary hides provided credentials without marking them missing'
 
+new_sandbox summary-certificate
+write_values "$sandbox" admin shutdown
+summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary)
+printf '%s\n' "$summary_output" | grep -F 'subject: /L=New_York/CN=Test User' > /dev/null || fail 'summary omits unset certificate fields'
+printf '\nCountryCode := US\nEmailAddress := test@example.com\n' >> "$sandbox/values.mk"
+summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary)
+printf '%s\n' "$summary_output" | grep -F 'subject: /C=US/L=New_York/CN=Test User/emailAddress=test@example.com' > /dev/null || fail 'summary includes provided certificate fields'
+sed -e '/^CountryCode :=/d' -e '/^City :=/d' -e '/^EmailAddress :=/d' "$sandbox/values.mk" > "$sandbox/values.mk.tmp"
+mv "$sandbox/values.mk.tmp" "$sandbox/values.mk"
+summary_output=$("$make_command" -C "$sandbox" --no-print-directory summary)
+printf '%s\n' "$summary_output" | grep -F 'subject: /CN=Test User' > /dev/null || fail 'summary omits all unset optional certificate fields'
+pass 'summary shows the exact certificate subject'
+
 new_sandbox iso-guard
 printf 'FullName := Test User\nUserName := admin\n' > "$sandbox/values.mk"
 if "$make_command" -C "$sandbox" --no-print-directory iso > "$sandbox/output" 2>&1; then

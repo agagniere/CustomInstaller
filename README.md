@@ -50,10 +50,10 @@ RootPassword := $$y$$j9T$$ReplaceWithASecureSalt$$replace-with-the-43-character-
 # Optional certificate fields, included in the subject only when provided
 EmailAddress := my.name@example.com
 CountryCode  := US
-
-# Optional location and timezone inputs
 City         := New_York
-WorldRegion  := America
+
+# Timezone defaults to UTC, except if both WorldRegion and City are set
+# WorldRegion  := America
 # TimeZone     := Europe/Paris
 
 # Optional overrides of values.default.mk, e.g.:
@@ -199,6 +199,7 @@ download
 
 certificates
   will generate certificates for Machine Owner Key verification
+  subject: /C=US/L=New_York/CN=My NAME/emailAddress=my.name@example.com
   to     generated/certificates
   using  openssl
 
@@ -216,7 +217,7 @@ evaluate
   - UserName            : mname
   - Password            : [hidden]
   - RootPassword        : [hidden]
-  - TimeZone            : America/New_York
+  - TimeZone            : UTC
   - Languages           : en_US.utf8
   - KeyboardLayouts     : us
   - NtpPool             : 2.fedora.pool.ntp.org
