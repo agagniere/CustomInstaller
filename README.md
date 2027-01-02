@@ -52,9 +52,9 @@ EmailAddress := my.name@example.com
 CountryCode  := US
 City         := New_York
 
-# Timezone defaults to UTC, except if both WorldRegion and City are set
-# WorldRegion  := America
-# TimeZone     := Europe/Paris
+# TimeZone defaults to UTC, except when both WorldRegion and City are set,
+# in which case TimeZone is defaults to $(WorldRegion)/$(City)
+WorldRegion  := America
 
 # Optional overrides of values.default.mk, e.g.:
 # FedoraEdition := KDE
@@ -105,8 +105,8 @@ Just create a `.cfg` file with a name starting with `entry_` in the `kickstart` 
 # And use any official kickstart command:
 
 %packages
-	@Headless-Management
-	@Container-Management --optional
+	@headless-management
+	@container-management --optional
 %end
 
 skipx
@@ -220,7 +220,7 @@ evaluate
   - UserName            : mname
   - Password            : [hidden]
   - RootPassword        : [hidden]
-  - TimeZone            : UTC
+  - TimeZone            : America/New_York
   - Languages           : en_US.utf8
   - KeyboardLayouts     : us
   - NtpPool             : 2.fedora.pool.ntp.org
