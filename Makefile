@@ -52,8 +52,9 @@ endif
 ifeq "$(origin RootPassword)" 'command line'
 	override RootPassword := $(value RootPassword)
 endif
+# Without an explicit timezone, derive it from City when available, else use UTC.
 ifeq "$(origin TimeZone)" 'undefined'
-	TimeZone        := $(WorldRegion)/$(City)
+	TimeZone        := $(if $(strip $(City)),$(WorldRegion)/$(City),UTC)
 endif
 
 # In templates, only substitute variables listed in ExportedVariables
@@ -414,7 +415,7 @@ $(OfficialIso): $(OfficialChecksum) | $$(@D) check/downloader check/shasum
 # ArtifactConfiguration prerequisites handle default and local timestamp changes.
 $(MachineOwnerKey) $(MachineOwnerDER) &: $(ArtifactConfiguration) | check/configuration $$(@D) check/openssl
 	$(OPENSSL) req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
-		-subj '$(if $(CountryCode),/C=$(CountryCode))/L=$(City)/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))' \
+		-subj '$(if $(CountryCode),/C=$(CountryCode))$(if $(City),/L=$(City))/CN=$(FullName)$(if $(EmailAddress),/emailAddress=$(EmailAddress))' \
 		-addext 'subjectKeyIdentifier=hash' \
 		-addext 'authorityKeyIdentifier=keyid:always,issuer' \
 		-addext "basicConstraints=critical,CA:FALSE" \
